@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from fakes import SILENCE, Rig
 
@@ -122,6 +124,15 @@ async def test_push_to_talk_is_never_extended():
         await rig.stop()
 
 
+
+async def _wait_for(pred, timeout: float = 3.0) -> None:
+    end = asyncio.get_running_loop().time() + timeout
+    while not pred():
+        if asyncio.get_running_loop().time() > end:
+            raise AssertionError("timed out")
+        await asyncio.sleep(0.01)
+
+
 # ------------------------------------------------------------------ checking before acting
 
 
@@ -131,7 +142,10 @@ async def test_a_shaky_transcript_is_checked_and_a_yes_goes_ahead():
         await rig.daemon._begin_listening("hotkey")
         await rig.say_utterance()
         await rig.wait_state(State.CONFIRMING, timeout=5)
-        assert "I think you said, tell me something about whales" in " ".join(rig.tts.spoken) and rig.tts.spoken[-1] == "Is that right?"
+        # CONFIRMING is entered before the question finishes speaking; on a
+        # slow machine the second sentence can land a moment later.
+        await _wait_for(lambda: rig.tts.spoken and rig.tts.spoken[-1] == "Is that right?")
+        assert "I think you said, tell me something about whales" in " ".join(rig.tts.spoken)
         assert rig.assistant.history.messages() == []  # not acted on yet
         await rig.say_utterance()
         await rig.wait_state(State.FOLLOW_UP, State.IDLE)

@@ -986,10 +986,11 @@ async def test_space_mode_is_on_by_default_and_tells_the_shell():
     assert rig.frontend.options == {"space_to_interrupt": False}  # the rig turns it off; real config sends true
     d_cfg = Config()
     fe = FakeFrontend()
+    from fakes import FakeSTT, FakeTTS, FakeWake
+
     from jarvis_core.assistant import Assistant
     from jarvis_core.brain.llm import ScriptedLLM
     from jarvis_core.daemon import Daemon, Hooks
-    from fakes import FakeSTT, FakeTTS, FakeWake
     from jarvis_core.voice.vad import EnergyVAD
 
     Daemon(d_cfg, fe, assistant=Assistant.create(d_cfg, llm=ScriptedLLM(["ok"]), text_only=True), stt=FakeSTT(), tts=FakeTTS(),
