@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: unit and integration tests
+    # macOS, because the tools drive macOS apps and the shell is a Mac app.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: install (core + dev, no voice models)
+        run: uv sync --extra dev -p 3.12
+
+      - name: unit tests
+        run: uv run pytest -q tests/unit
+
+      - name: integration tests (fake NIM, fake shell)
+        run: uv run pytest -q tests/integration
+
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check .

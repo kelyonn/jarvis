@@ -78,8 +78,8 @@ def test_tell_me_everything_leads_with_who_they_are_and_never_episodes():
 
 
 def test_prompt_facts_never_include_episodes_and_chat_background_is_labelled():
-    from jarvis_core.config import Config
     from jarvis_core.brain.persona import build_system_prompt
+    from jarvis_core.config import Config
 
     p = build_system_prompt(Config(), memory_snippets=["My name is Kalyan"], recent_talk=["Earlier conversation: set a reminder"])
     assert "My name is Kalyan" in p and "NOT facts about them" in p
