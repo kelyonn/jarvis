@@ -21,6 +21,7 @@ from jarvis_core.interfaces import STT, TTS
 from jarvis_core.policy.greeting import welcome_line
 from jarvis_core.state import State, StateMachine
 from jarvis_core.voice.audio_bus import PreRoll
+from jarvis_core.voice.siri_spotter import SiriSpotter, is_hey_jarvis, is_hey_siri
 from jarvis_core.voice.speaker import Speaker
 from jarvis_core.voice.stt import filter_transcript
 from jarvis_core.voice.turn import (
@@ -84,6 +85,10 @@ class Daemon:
         self.wake = wake
         self.vad = vad_factory()
         self._barge_vad = vad_factory()
+        self._siri = SiriSpotter(vad_factory()) if cfg.activation.siri_handoff else None
+        self._siri_busy = False
+        self._siri_until = 0.0  # the mic stays closed until this time while Siri has it
+        self._siri_cool = 0.0
         self.hooks = hooks or Hooks()
         self._clock = clock
         self.sm = StateMachine(strict=strict_states, on_change=self._on_state_change, clock=clock)
@@ -106,6 +111,8 @@ class Daemon:
         self._mute_until: float | None = None  # wall-clock expiry for "pause for an hour"
         self._mute_timer: asyncio.TimerHandle | None = None
         self._mute_loaded = False
+        self._wake_listen_pref: bool | None = None  # menu "Listen for Hey Jarvis": overrides listen_mode, survives a restart
+        frontend.options["wake_listening"] = self._wake_listening
         self._last_heard, self._last_heard_at, self._same_count = "", 0.0, 0
         self._deaf_frames = 0
         self.verifier = None  # SpeakerVerifier once voice recognition is available
@@ -377,6 +384,104 @@ class Daemon:
             self._spawn(self.frontend.set_mic_enabled(True))
             self._sync_capture()
 
+    @property
+    def _wake_listening(self) -> bool:
+        """Keep the mic open for "Hey Jarvis"? The menu choice wins over ``listen_mode``. An open mic stops "Hey Siri" working."""
+        if self._wake_listen_pref is None:
+            try:
+                v = json.loads(self._wake_pref_file().read_text()).get("wake_listening")
+                self._wake_listen_pref = v if isinstance(v, bool) else self.cfg.activation.listen_mode == "wake_word"
+            except (OSError, ValueError, AttributeError):
+                self._wake_listen_pref = self.cfg.activation.listen_mode == "wake_word"
+        return self._wake_listen_pref
+
+    def _wake_pref_file(self):
+        from jarvis_core import paths
+
+        return paths.home() / "wake_listening.json"
+
+    def _toggle_wake_listening(self) -> None:
+        self._wake_listen_pref = not self._wake_listening
+        try:
+            self._wake_pref_file().write_text(json.dumps({"wake_listening": self._wake_listen_pref}))
+        except OSError:
+            log.warning("could not persist the wake-word choice", exc_info=True)
+        log.info("Hey Jarvis listening %s from the menu", "on" if self._wake_listen_pref else "off (mic released, Hey Siri works)")
+        self.frontend.options["wake_listening"] = self._wake_listen_pref
+        self._spawn(self.frontend.push_options())
+        self._sync_capture()
+
+    async def _siri_check(self, clip: bytes) -> None:
+        """A short phrase heard while idle: "Hey Siri" gives Siri the mic; "Hey Jarvis" the wake-word model missed wakes Jarvis."""
+        try:
+            loop = asyncio.get_running_loop()
+            t = await loop.run_in_executor(self._stt_pool, self.stt.transcribe, clip, 16000)
+            text = (t.text or "").strip()
+            if text:
+                log.info("phrase check: %r", text[:80])
+            if self.sm.state != State.IDLE:
+                return
+            if is_hey_siri(text):
+                await self._siri_handoff()
+            elif is_hey_jarvis(text) and not self._wake_blocked and await self._wake_is_owner():
+                log.info('wake word confirmed from the transcript: "%s"', text[:40])
+                self._wake_score = 1.0
+                await self._begin_listening("wake", preroll_ms=2200)
+            else:
+                self._siri_cool = self._clock() + 0.3
+        except Exception:
+            log.exception("phrase check failed")
+        finally:
+            self._siri_busy = False
+
+    async def _siri_window_open(self) -> bool | None:
+        """Is Siri's window on screen? None when it cannot be told (then the fixed hold applies)."""
+        script = (
+            "ObjC.import('CoreGraphics');"
+            "var l=ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly,0)));"
+            "var n=0;for(var i=0;i<l.length;i++){if(l[i].kCGWindowOwnerName==='Siri')n++}String(n)"
+        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "osascript", "-l", "JavaScript", "-e", script,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            out, _ = await asyncio.wait_for(proc.communicate(), 3)
+            return int(out.strip() or b"0") > 0 if proc.returncode == 0 else None
+        except (OSError, ValueError, asyncio.TimeoutError):
+            return None
+
+    async def _siri_handoff(self) -> None:
+        hold = float(self.cfg.activation.siri_hold_s)
+        log.info('heard "Hey Siri": releasing the mic and opening Siri (at most %.0f s)', hold)
+        start = self._clock()
+        self._siri_until = start + hold
+        self._sync_capture()
+        await asyncio.sleep(0.5)  # let the capture device close before Siri asks for it
+        try:
+            proc = await asyncio.create_subprocess_exec("open", "-a", "Siri")
+            await proc.wait()
+        except OSError:
+            log.warning("could not open Siri", exc_info=True)
+        self._spawn(self._siri_watch(start, hold))
+
+    async def _siri_watch(self, start: float, hold: float) -> None:
+        """Give the mic back as soon as Siri's window has appeared and gone again; the hold is only the upper limit."""
+        seen, gone = False, 0
+        while self._clock() - start < hold:
+            await asyncio.sleep(0.5)
+            visible = await self._siri_window_open()
+            if visible is None:  # cannot tell: keep the fixed hold
+                await asyncio.sleep(max(0.0, start + hold - self._clock()))
+                break
+            seen, gone = (True, 0) if visible else (seen, gone + 1)
+            # Siri's window shows within ~2 s of opening; once it has shown, 1.5 s without it means it closed.
+            if (seen and gone >= 3) or (not seen and self._clock() - start > 6):
+                log.info("Siri closed after %.0f s: the mic is Jarvis's again", self._clock() - start)
+                break
+        if self._siri_until == start + hold:  # not replaced by a newer hand-off
+            self._siri_until = 0.0
+            self._sync_capture()
+
     def _wants_capture(self) -> bool:
         """Should the microphone be open right now? Only while we're actually listening, unless wake-word mode."""
         st = self.sm.state
@@ -387,7 +492,9 @@ class Daemon:
         a = self.cfg.activation
         if self._voice_barge_ok() and (st in (State.SPEAKING, State.ANNOUNCING) or (st == State.THINKING and self.cu_active)):
             return True
-        if a.listen_mode == "wake_word" and not self._wake_blocked:
+        if self._clock() < self._siri_until:  # Siri has the mic
+            return False
+        if self._wake_listening and not self._wake_blocked:
             if st == State.IDLE:
                 return True
             # Siri-style: stay able to hear "Hey Jarvis" while it thinks and talks, so you can interrupt it. The mic is
@@ -492,6 +599,8 @@ class Daemon:
             self._muted = not self._muted
             self._spawn(self.frontend.set_mic_enabled(not self._muted))
             self._sync_capture()
+        elif action == "wake_toggle":
+            self._toggle_wake_listening()
         elif action == "pause_hour":
             self.pause_for(60)
         elif action == "voice_id_forget":
@@ -673,12 +782,17 @@ class Daemon:
                         self._wake_score = float(getattr(self.wake, "fired_score", 1.0))
                         # start the recording ~2 s back so it contains "Hey Jarvis" and the transcript can confirm it
                         await self._begin_listening("wake", preroll_ms=2200)
+                if self._siri is not None and (self._gate_was_open or self._siri.active):
+                    clip = self._siri.feed(frame)
+                    if clip is not None and not self._siri_busy and self._clock() >= self._siri_cool:
+                        self._siri_busy = True
+                        self._spawn(self._siri_check(clip))
         elif st in (State.LISTENING, State.FOLLOW_UP) or (st == State.CONFIRMING and self._capture):
             await self._listen_frame(frame)
         elif st in (State.SPEAKING, State.ANNOUNCING) or (st == State.THINKING and self.cu_active):
             a = self.cfg.activation
             if (
-                a.listen_mode == "wake_word"
+                self._wake_listening
                 and a.wake_interrupt
                 and not a.space_to_interrupt
                 and self.wake
@@ -994,6 +1108,10 @@ class Daemon:
                 await self._resume_followup_or_idle()
                 return
             log.info("heard: %r", text)
+            if self._siri is not None and self._utt_trigger != "hotkey" and is_hey_siri(text):
+                self.sm.go(State.IDLE)  # said while Jarvis was already listening (a follow-up): it is meant for Siri
+                await self._siri_handoff()
+                return
             if is_stop_phrase(text):
                 await self.frontend.earcon("done")
                 self.sm.go(State.IDLE)

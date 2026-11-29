@@ -220,6 +220,9 @@ class IPCFrontend(Frontend):
     async def permission_prompt(self, which: str) -> None:
         await self._send(P.PERMISSION_PROMPT, {"which": which})
 
+    async def push_options(self) -> None:
+        await self._send(P.OPTIONS, dict(self.options))
+
     async def set_mic_enabled(self, enabled: bool) -> None:
         self._mic_enabled = enabled
         await self._send(P.MIC, {"enabled": enabled})

@@ -66,6 +66,10 @@ class ActivationCfg(_Model):
     # Skip wake-word analysis while the room is quiet (saves most of the idle CPU). 0 turns the gate off.
     wake_gate_rms: int = 60
     wake_threshold: float = 0.6
+    # macOS stops "Hey Siri" while any app records, and Jarvis records all the time in wake-word mode. So Jarvis listens for
+    # "Hey Siri" too: it lets go of the mic and opens Siri, which then listens (say "Hey Siri", pause, then your request).
+    siri_handoff: bool = True
+    siri_hold_s: float = 25.0  # how long the mic stays closed for Siri
     hotkey: str = "option+space"
     # Hold Ctrl+Option+Space, speak, let go: the words are typed into the front app (no assistant, no reply).
     dictation: bool = True

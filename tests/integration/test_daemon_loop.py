@@ -983,7 +983,7 @@ async def test_space_mode_is_on_by_default_and_tells_the_shell():
 
     assert Config().activation.space_to_interrupt is True
     rig = Rig()
-    assert rig.frontend.options == {"space_to_interrupt": False}  # the rig turns it off; real config sends true
+    assert rig.frontend.options == {"space_to_interrupt": False, "wake_listening": True}  # the rig turns it off; real config sends true
     d_cfg = Config()
     fe = FakeFrontend()
     from fakes import FakeSTT, FakeTTS, FakeWake
@@ -995,4 +995,4 @@ async def test_space_mode_is_on_by_default_and_tells_the_shell():
 
     Daemon(d_cfg, fe, assistant=Assistant.create(d_cfg, llm=ScriptedLLM(["ok"]), text_only=True), stt=FakeSTT(), tts=FakeTTS(),
            wake=FakeWake(), vad_factory=EnergyVAD, hooks=Hooks())
-    assert fe.options == {"space_to_interrupt": True}
+    assert fe.options == {"space_to_interrupt": True, "wake_listening": True}

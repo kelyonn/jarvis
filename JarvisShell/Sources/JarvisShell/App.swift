@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let memoryWindow = MemoryWindowController()
     private var statusMenuItem: NSMenuItem!
     private var muteItem: NSMenuItem!
+    private var wakeItem: NSMenuItem!
     private var loginItem: NSMenuItem!
     private var pinItem: NSMenuItem!
     private var coreMicEnabled = true
@@ -207,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refreshStatus()
         case MessageType.options:
             spaceToInterrupt = c.bool("space_to_interrupt") ?? false
+            wakeItem?.state = (c.bool("wake_listening") ?? true) ? .on : .off
             updateTalkOverKey()
         case MessageType.caption:
             orb.showCaption(c.string("text") ?? "", final: c.bool("final") ?? false)
@@ -312,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(.separator())
         muteItem = item("Turn Jarvis off (stop listening)", #selector(toggleMute))
         m.addItem(muteItem)
+        wakeItem = item("Listen for \"Hey Jarvis\" (turn off so Hey Siri works)", #selector(toggleWake))
+        m.addItem(wakeItem)
         m.addItem(item("Pause for 1 hour", #selector(pauseHour)))
         m.addItem(item("Forget my voice (respond to anyone)", #selector(forgetVoice)))
         m.addItem(item("Brief me now", #selector(briefNow)))
@@ -375,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleMute() { client.send(Control(MessageType.orbClick, ["action": "mute_toggle"])) }
+    @objc private func toggleWake() { client.send(Control(MessageType.orbClick, ["action": "wake_toggle"])) }
     @objc private func showConversation() { orb.showConversation() }
     @objc private func typeToJarvis() { orb.beginTyping() }
     @objc private func togglePin() { orb.pinned.toggle(); pinItem.state = orb.pinned ? .on : .off }

@@ -79,6 +79,9 @@ class Frontend:
         for utt in list(self._waiters):
             self.resolve_playback(utt, "interrupted")
 
+    async def push_options(self) -> None:
+        """Send ``self.options`` to a window-side frontend again (a setting changed while it is connected)."""
+
     # -- mic control ---------------------------------------------------------
     async def set_mic_enabled(self, enabled: bool) -> None: ...
 
