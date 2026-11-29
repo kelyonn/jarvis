@@ -30,7 +30,7 @@ Status words used below:
 
 ## Checked so far
 
-- Python suite (576 tests including integration), ruff clean, Swift build and 19 Swift tests.
+- Python suite (933 tests including integration), ruff clean, Swift build and 28 Swift tests.
 - Tool calls on a real Mac: time, battery, system status, volume, timers, reminders, notes, web search, open and quit
   apps, URLs, Spotify control, weather, markets, calendar, news, briefings, dark mode, Wi-Fi, windows, screenshots.
 - Multi-step turns: closing and opening several apps at once, finding a file and reporting it, doing arithmetic and

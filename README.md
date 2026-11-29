@@ -25,7 +25,7 @@
     <td><sub>PLATFORM</sub><br><b>macOS 14+, Apple Silicon</b></td>
     <td><sub>PROCESSES</sub><br><b>Swift shell + Python daemon</b></td>
     <td><sub>TOOLS</sub><br><b>124</b></td>
-    <td><sub>TESTS</sub><br><b>576 Python · 19 Swift</b></td>
+    <td><sub>TESTS</sub><br><b>933 Python · 28 Swift</b></td>
     <td><sub>SENDS MESSAGES</sub><br><b>Never</b></td>
   </tr>
 </table>
@@ -192,7 +192,7 @@ The full ledger is in [`docs/STATUS.md`](docs/STATUS.md).
 
 ```bash
 uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e ".[dev,voice]"
-.venv/bin/python -m pytest          # 576 tests
+.venv/bin/python -m pytest          # 933 tests
 cd JarvisShell && swift test        # 19 tests
 ./scripts/build_shell.sh
 ```
