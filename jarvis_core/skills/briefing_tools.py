@@ -49,7 +49,7 @@ async def _calendar(ctx: ToolContext, a: dict[str, Any]) -> str:
 def register(reg: ToolRegistry) -> None:
     reg.register(Tool(
         "brief_me",
-        "Give the user their briefing (weather, calendar, email, messages, markets, news). "
+        "Give the user their briefing (weather, calendar, email, messages, markets, news, to-dos due). "
         "'delta' covers only what changed since the last brief. Read the returned text aloud as-is.",
         obj({"mode": E("auto, full or delta", ["auto", "full", "delta"])}), _brief_me,
         category="briefing", untrusted_output=False, timeout_s=60))

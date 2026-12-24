@@ -181,7 +181,7 @@ class BriefingCfg(_Model):
     sections: list[str] = Field(
         default_factory=lambda: [
             "greeting", "weather", "calendar", "email", "messages",
-            "markets", "news_tech", "reminders",
+            "markets", "news_tech", "todos", "reminders",
         ]
     )
 

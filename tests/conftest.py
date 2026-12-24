@@ -16,7 +16,15 @@ def jarvis_home(tmp_path, monkeypatch):
     from jarvis_core.adapters import google
 
     monkeypatch.setattr(google, "_LEGACY_DIR", tmp_path / "openjarvis_legacy")
+    # On a Mac with Todoist connected, tests must never find the real key (or read real to-dos).
+    from jarvis_core.adapters import todoist
+
+    monkeypatch.setattr(todoist.secrets, "get_secret", _without_todoist(todoist.secrets.get_secret))
     return home
+
+
+def _without_todoist(real):
+    return lambda name, **kw: None if name == "TODOIST_API_TOKEN" else real(name, **kw)
 
 
 @pytest.fixture

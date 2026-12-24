@@ -16,11 +16,11 @@ _MAX_FIELD = 400
 _SENSITIVE_KEYS = {"token", "password", "secret", "api_key", "authorization", "text_body"}
 
 
-# Tools that handle other people's messages or your clipboard: the log records that they ran and a fingerprint of
+# Tools that handle other people's messages, your to-dos or your clipboard: the log records that they ran and a fingerprint of
 # the content, never the content itself.
 _PRIVATE_TOOLS = {
     "read_messages", "read_conversation", "search_messages", "check_linkedin", "draft_message", "revise_draft", "insert_draft",
-    "clipboard_read", "clipboard_write",
+    "clipboard_read", "clipboard_write", "todo_lists", "todo_items", "todo_more",
 }
 
 

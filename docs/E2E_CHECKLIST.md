@@ -78,6 +78,12 @@ Run after every phase and before trusting Jarvis with your mornings. Tick each b
 - [ ] `jarvisd memory` lists what's stored; `jarvisd forget --all` empties it.
 - [ ] Drafts match your usual tone (short, lowercase, emoji habits).
 
+## 7b. To-dos
+
+- [ ] `jarvisd todoist-setup` says how many lists and to-dos it found; `jarvisd doctor` shows Todoist as ok.
+- [ ] "Show all my to-do lists" matches the Todoist app, and each button on the card opens the right to-dos.
+- [ ] "What do I have to do today?" includes overdue ones. Tick one on your phone; half a minute later it is gone.
+
 ## 8. Privacy and housekeeping
 
 - [ ] `~/.jarvis/transcripts/` keeps at most 7 days (or none if `transcript_retention_days = 0`).

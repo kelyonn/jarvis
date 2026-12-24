@@ -34,6 +34,7 @@ OPTIONAL_MODULES = [
     "jarvis_core.skills.alerts_tools",
     "jarvis_core.skills.comms_tools",
     "jarvis_core.skills.google_tools",
+    "jarvis_core.skills.todo_tools",
     "jarvis_core.skills.vision_tools",
     "jarvis_core.skills.camera_tools",
     "jarvis_core.skills.memory_tools",

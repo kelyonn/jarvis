@@ -23,6 +23,7 @@ Status words used below:
 | Briefings | Collectors, composer, scheduled slots, deltas, offline template fallback | Tested |
 | Alerts | Meetings, VIP messages, markets, rain, news, battery; held during calls and Focus | Tested |
 | Messaging | WhatsApp, iMessage, Gmail, LinkedIn readers; drafts that are never sent | Tested |
+| To-dos | Every Todoist list by voice and on a card, due and overdue in the briefing; read only | Tested |
 | Memory | Facts, people, writing-style cards, forget | Tested |
 | Vision | Describe the screen, explain what is on it | Built |
 | Computer use | Narrated multi-step control with a kill switch | Built |
@@ -30,7 +31,7 @@ Status words used below:
 
 ## Checked so far
 
-- Python suite (933 tests including integration), ruff clean, Swift build and 28 Swift tests.
+- Python suite (999 tests including integration), ruff clean, Swift build and 28 Swift tests (6 newer ones still to run).
 - Tool calls on a real Mac: time, battery, system status, volume, timers, reminders, notes, web search, open and quit
   apps, URLs, Spotify control, weather, markets, calendar, news, briefings, dark mode, Wi-Fi, windows, screenshots.
 - Multi-step turns: closing and opening several apps at once, finding a file and reporting it, doing arithmetic and

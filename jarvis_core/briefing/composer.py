@@ -12,6 +12,7 @@ from jarvis_core.briefing.collectors import comms as comms_c
 from jarvis_core.briefing.collectors import markets as mk_c
 from jarvis_core.briefing.collectors import news as news_c
 from jarvis_core.briefing.collectors import reminders as rem_c
+from jarvis_core.briefing.collectors import todos as todo_c
 from jarvis_core.briefing.collectors import weather as wx_c
 from jarvis_core.briefing.models import BriefingData
 from jarvis_core.config import Config
@@ -24,10 +25,18 @@ WORDS_PER_MINUTE = 150
 SECTION_TITLES = {
     "weather": "WEATHER", "calendar": "CALENDAR", "email": "EMAIL", "messages": "MESSAGES",
     "markets": "MARKETS", "news_world": "WORLD NEWS", "news_india": "INDIA NEWS", "news_tech": "TECH NEWS",
-    "reminders": "REMINDERS", "tomorrow": "TOMORROW",
+    "todos": "TO-DOS", "reminders": "REMINDERS", "tomorrow": "TOMORROW",
 }
-UNTRUSTED = {"email", "messages", "news_world", "news_india", "news_tech", "reminders", "calendar"}
+UNTRUSTED = {"email", "messages", "news_world", "news_india", "news_tech", "reminders", "todos", "calendar"}
 CRITICAL = {"weather", "markets", "calendar"}  # worth an apology if they fail in a full brief
+
+
+def sections(cfg: Config) -> list[str]:
+    """The sections to cover, in order. To-dos sit with your reminders, so a config.toml written before Todoist needs no edit."""
+    keys = list(cfg.briefing.sections)
+    if "todos" not in keys and "reminders" in keys and "todos" not in cfg.safety.disabled_capabilities:
+        keys.insert(keys.index("reminders"), "todos")
+    return keys
 
 
 def ordinal(n: int) -> str:
@@ -64,6 +73,8 @@ def describe_section(key: str, value) -> str:
         return comms_c.describe(value, "messages")
     if key == "reminders":
         return rem_c.describe(value)
+    if key == "todos":
+        return todo_c.describe(value)
     if key == "tomorrow":
         from jarvis_core.briefing.collectors import tomorrow as tm_c
 
@@ -74,7 +85,7 @@ def describe_section(key: str, value) -> str:
 def facts_block(data: BriefingData, cfg: Config) -> str:
     """The raw material for the LLM; untrusted sections are fenced so embedded text can't give orders."""
     blocks = []
-    for key in [*cfg.briefing.sections, "tomorrow"]:
+    for key in [*sections(cfg), "tomorrow"]:
         if key == "greeting":
             continue
         res = data.sections.get(key)
@@ -127,7 +138,7 @@ FULL_RULES = (
     "never say 'this morning' or 'good morning' unless the greeting does. "
     "Say the greeting exactly once, at the very start. Close with one short, useful line that is supported by the facts "
     "(for example an umbrella suggestion when rain is likely, or the next event only if the calendar section lists one). "
-    "Never mention a meeting, event or appointment that the calendar section does not list; reminders are not calendar events."
+    "Never mention a meeting, event or appointment that the calendar section does not list; reminders and to-dos are not calendar events."
 )
 DELTA_RULES = (
     "- This is a short update on what has CHANGED since the last briefing at {since}. Do not repeat "
@@ -158,7 +169,7 @@ def template_brief(data: BriefingData, cfg: Config) -> str:
         parts.append(greeting(cfg, data.generated_at))
     else:
         parts.append(f"Quick update, {cfg.user.name}.")
-    for key in [*cfg.briefing.sections, "tomorrow"]:
+    for key in [*sections(cfg), "tomorrow"]:
         if key == "greeting":
             continue
         res = data.sections.get(key)

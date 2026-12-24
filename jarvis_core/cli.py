@@ -66,6 +66,33 @@ def _cmd_set_key(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_todoist_setup(args: argparse.Namespace) -> int:
+    """Save the Todoist key in the Keychain, after checking that Todoist accepts it."""
+    from datetime import datetime
+
+    from jarvis_core import secrets
+    from jarvis_core.adapters import todoist
+    from jarvis_core.errors import SkillError
+
+    if args.remove:
+        print("Todoist key removed" if secrets.delete_secret(todoist.SECRET) else "there was no Todoist key to remove")
+        return 0
+    print(f"1. Open {todoist.KEY_PAGE}")
+    print("2. Click the Developer tab, then Copy API token.")
+    value = getpass.getpass("3. Paste it here (it stays hidden): ").strip()
+    if not value:
+        print("no key given", file=sys.stderr)
+        return 1
+    try:
+        snap = asyncio.run(todoist.Todoist(token=lambda: value).snapshot(datetime.now().astimezone()))
+    except SkillError as e:
+        print(f"nothing stored: {e}", file=sys.stderr)
+        return 1
+    secrets.set_secret(todoist.SECRET, value)
+    print(f"connected: {len(snap.lists)} lists, {len(snap.todos)} open to-dos. Say \"Hey Jarvis, show all my to-do lists\".")
+    return 0
+
+
 def _cmd_spotify_setup(args: argparse.Namespace) -> int:
     from jarvis_core import secrets
 
@@ -367,6 +394,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("set-key", help="store the NVIDIA NIM API key in the Keychain")
     s.add_argument("value", nargs="?")
     s.set_defaults(fn=_cmd_set_key)
+
+    s = sub.add_parser("todoist-setup", help="connect Todoist so Jarvis can read your to-dos (read only)")
+    s.add_argument("--remove", action="store_true", help="forget the Todoist key")
+    s.set_defaults(fn=_cmd_todoist_setup)
 
     s = sub.add_parser("spotify-setup", help="store Spotify API credentials so Jarvis can play songs directly")
     s.set_defaults(fn=_cmd_spotify_setup)
