@@ -72,9 +72,20 @@ async def target_app(ctx: ToolContext, name: str) -> str:
     return resolve_app(ctx, name)
 
 
+_APP_FILLER = re.compile(
+    r"^(?:the |my |a )?(.+?)(?: (?:the )?(?:app|application|browser)|(?: on| in) (?:my |the )?(?:browser|mac|computer|laptop))+$", re.I)
+
+
+def _bare_app_name(name: str) -> str:
+    """"dia the browser", "spotify app", "youtube on my browser" -> "dia", "spotify", "youtube"."""
+    name = name.strip().strip(".")
+    m = _APP_FILLER.match(name)
+    return m.group(1).strip() if m else name
+
+
 def resolve_app(ctx: ToolContext, name: str) -> str:
     """Map a spoken app name to an installed app name."""
-    name = name.strip().strip(".")
+    name = _bare_app_name(name)
     if name.lower() in NOT_AN_APP:
         raise SkillError("Which app do you mean, sir?")
     apps = installed_apps(ctx)

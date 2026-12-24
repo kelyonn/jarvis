@@ -26,6 +26,7 @@ final class OrbModel: ObservableObject {
     @Published var showQueue = false
     @Published var dismissed = false   // you closed the box; it comes back with the next activity
     @Published var alignRight = true   // which side of the orb the card extends to
+    @Published var centered = false    // the strip is on the screen's centre line: the card sits centred over/under it
     @Published var alignBottom = true  // card grows upward when the orb sits in the lower half
     @Published var typing = false      // the panel is the key window and the type box has your keystrokes
     @Published var draft = ""
@@ -65,48 +66,6 @@ private struct SizeKey: PreferenceKey {
 
 // MARK: - Views
 
-/// Small, flat indicator: a ring and a dot. No glow; motion is the only signal.
-struct StatusOrb: View {
-    let state: OrbStateName
-    let muted: Bool
-
-    private var accent: Color {
-        switch state {
-        case .error: return Color(red: 0.95, green: 0.36, blue: 0.33)
-        case .confirming: return Color(red: 0.96, green: 0.72, blue: 0.2)
-        default: return Color.white
-        }
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            let active = state == .listening || state == .followUp || state == .speaking || state == .announcing
-            let thinking = state == .thinking || state == .transcribing
-            let dot = active ? 1.0 + 0.18 * sin(t * (state == .speaking ? 7 : 3)) : 1.0
-            ZStack {
-                Circle().fill(Color(white: 0.09))
-                Circle().strokeBorder(accent.opacity(muted ? 0.25 : 0.55), lineWidth: 1.5)
-                if thinking {
-                    Circle().trim(from: 0, to: 0.25)
-                        .stroke(accent, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                        .rotationEffect(.degrees(t * 240))
-                }
-                Circle().fill(accent.opacity(muted ? 0.3 : 0.92))
-                    .frame(width: 12, height: 12)
-                    .scaleEffect(dot)
-                if muted {
-                    Rectangle().fill(Color(white: 0.09)).frame(width: 22, height: 2).rotationEffect(.degrees(-45))
-                    Rectangle().fill(accent.opacity(0.55)).frame(width: 22, height: 1.5).rotationEffect(.degrees(-45))
-                }
-            }
-            .frame(width: 36, height: 36)
-            .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
-        }
-        .frame(width: 48, height: 48)
-    }
-}
-
 struct OrbView: View {
     @ObservedObject var model: OrbModel
     var onClick: (String) -> Void
@@ -132,11 +91,13 @@ struct OrbView: View {
     private var label: String {
         switch model.state {
         case .listening: return "Listening"
-        case .followUp: return "Your turn"
+        case .followUp: return "Still listening"
         case .transcribing: return "Transcribing"
         case .thinking: return "Thinking"
         case .speaking: return "Speaking"
         case .announcing: return "Update"
+        case .paused: return "Paused"
+        case .booting: return "Starting"
         case .confirming: return "Needs your OK"
         case .error: return "Problem"
         case .resuming: return "Welcome back"
@@ -144,13 +105,7 @@ struct OrbView: View {
         }
     }
 
-    private var dotColor: Color {
-        switch model.state {
-        case .error: return Color(red: 0.95, green: 0.36, blue: 0.33)
-        case .confirming: return Color(red: 0.96, green: 0.72, blue: 0.2)
-        default: return Color(white: 0.75)
-        }
-    }
+    private var ink: Color { Sig.ink(StripPattern.ink(model.state, muted: model.muted)) }
 
     private var showCard: Bool { model.cardVisible }
 
@@ -165,29 +120,34 @@ struct OrbView: View {
 
     /// Type instead of talk: Return sends, Esc gives the keyboard back to the app you were using.
     private var inputRow: some View {
-        HStack(spacing: 8) {
-            TextField("Type to Jarvis…", text: $model.draft)
+        HStack(spacing: 9) {
+            Text(">").font(Sig.mono(13, weight: .semibold)).foregroundColor(inputFocused ? Sig.light : Sig.label)
+            TextField("", text: $model.draft, prompt: Text("Ask or type").foregroundColor(Sig.faint))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
+                .foregroundColor(Sig.text)
                 .focused($inputFocused)
                 .onSubmit { send() }
                 .onExitCommand { model.draft = ""; inputFocused = false; onEscape() }
-            Button { send() } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 18))
-                    .foregroundColor(draftIsEmpty ? Color.secondary.opacity(0.45) : Color.primary)
+            if draftIsEmpty {
+                KeyCap(text: "⌥⇧SPACE", color: Sig.faint)
+            } else {
+                Button { send() } label: { KeyCap(text: "↩ SEND", color: Sig.light) }
+                    .buttonStyle(.plain)
+                    .help("Send (Return)")
             }
-            .buttonStyle(.plain)
-            .disabled(draftIsEmpty)
-            .help("Send (Return)")
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Sig.panel))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(inputFocused ? Sig.rim : Sig.line, lineWidth: 1))
         .onChange(of: model.focusTick) { inputFocused = true }
     }
 
     /// The content is pinned to the orb's corner of the window, so the orb stays where it is even while the window is
     /// still catching up with a new card height.
     private var pin: Alignment {
+        if model.centered { return model.alignBottom ? .bottom : .top }
         switch (model.alignBottom, model.alignRight) {
         case (true, true): return .bottomTrailing
         case (true, false): return .bottomLeading
@@ -197,30 +157,39 @@ struct OrbView: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                Circle().fill(dotColor).frame(width: 6, height: 6)
-                Text(label).font(.system(size: 11.5, weight: .medium)).foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                HStack(spacing: 3) {
+                    ForEach(0..<3, id: \.self) { k in
+                        Circle().fill(ink.opacity(model.state.isBusy || k == 1 ? 1 : 0.25)).frame(width: 4, height: 4)
+                    }
+                }
+                Text(label).sigLabel(ink)
                 Spacer(minLength: 4)
                 if model.messages.contains(where: { !$0.fromUser }) {
                     CopyButton(help: "Copy the conversation") { conversationText }
                 }
                 if model.state.isBusy {
                     Button { onClick("dismiss") } label: {
-                        Text("Stop").font(.system(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.1)))
+                        HStack(spacing: 6) {
+                            Text("Stop").sigLabel(Sig.text)
+                            KeyCap(text: "esc")
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Sig.control, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .help("Stop speaking and cancel (you can also say \"stop\")")
                 }
                 Button { onClick("hide") } label: {
-                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundColor(.secondary)
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundColor(Sig.label)
                         .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
                 .help("Hide")
             }
+            .padding(.bottom, 9)
+            .overlay(alignment: .bottom) { Rectangle().fill(Sig.line).frame(height: 1) }
             .contentShape(Rectangle())
             .gesture(dragGesture)  // drag the card by its header; the text below is for selecting
             if !model.messages.isEmpty {
@@ -228,19 +197,19 @@ struct OrbView: View {
                     ScrollView(.vertical, showsIndicators: chatHeight > chatFrameHeight) {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(model.messages) { line in
-                                if line.fromUser {
-                                    HStack {
-                                        Spacer(minLength: 40)
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Text(line.fromUser ? "You" : "Jarvis").sigLabel(line.fromUser ? Sig.faint : Sig.label, size: 9.5)
+                                        .frame(width: 46, alignment: .leading)
+                                    if line.fromUser {
                                         Text(line.text)
-                                            .font(.system(size: 13))
-                                            .foregroundColor(.primary)
+                                            .font(.system(size: 14))
+                                            .foregroundColor(Sig.mute)
                                             .textSelection(.enabled)
-                                            .padding(.horizontal, 10).padding(.vertical, 6)
-                                            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.12)))
                                             .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    } else {
+                                        ReplyView(line: line, conversation: { conversationText }, onCardAction: onCardAction)
                                     }
-                                } else {
-                                    ReplyView(line: line, conversation: { conversationText }, onCardAction: onCardAction)
                                 }
                             }
                             Color.clear.frame(height: 1).id("bottom")
@@ -253,33 +222,44 @@ struct OrbView: View {
                 }
             }
             if !model.notice.isEmpty {
-                Text(model.notice)
-                    .textSelection(.enabled)
-                    .font(.system(size: 13.5))
-                    .foregroundColor(.primary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                let tinted = model.state == .confirming || model.state == .error
+                HStack(alignment: .top, spacing: 10) {
+                    if tinted { Rectangle().fill(ink).frame(width: 2) }
+                    Text(model.notice)
+                        .textSelection(.enabled)
+                        .font(.system(size: 14))
+                        .foregroundColor(Sig.text)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             if model.showQueue && !model.queue.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Waiting · \(model.queue.count)").sigLabel().padding(.bottom, 6)
                     ForEach(model.queue.prefix(5)) { item in
-                        Text(item.title).font(.system(size: 13)).foregroundColor(.primary).fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(item.priority == "high" ? Sig.amber : Sig.light).frame(width: 4, height: 4)
+                            Text(item.title).font(.system(size: 13)).foregroundColor(Sig.text).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .top) { Rectangle().fill(Sig.line).frame(height: 1) }
                     }
                 }
             }
             inputRow
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, 16).padding(.vertical, 13)
         .frame(width: cardWidth, alignment: .leading)
         .background(GeometryReader { g in
             Color.clear.onAppear { noteOverhead(g.size.height) }.onChange(of: g.size.height) { noteOverhead($1) }
         })
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.32)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.3), radius: 10, y: 3)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Sig.ground.opacity(0.93)))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Sig.edge, lineWidth: 1))
+                .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
         )
         // Fully transparent pixels let clicks fall through to the window below. This all-but-invisible margin keeps the
         // rounded corners and the band just outside the edges clickable, so the card can be grabbed there to resize it.
@@ -306,16 +286,21 @@ struct OrbView: View {
 
     private var orbView: some View {
         ZStack {
-            StatusOrb(state: model.state, muted: model.muted)
+            StripView(state: model.state, muted: model.muted, width: SignalStrip.box.width)
             if model.debugMarker { Circle().fill(Color(red: 1, green: 0, blue: 1)).frame(width: 14, height: 14) }
-            if !model.queue.isEmpty {
-                Text("\(model.queue.count)")
-                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
-                    .frame(minWidth: 16, minHeight: 16).background(Circle().fill(Color.red))
-                    .offset(x: 16, y: -16)
+        }
+        .frame(width: SignalStrip.box.width, height: SignalStrip.box.height)
+        .overlay(alignment: .topTrailing) {
+            if !model.queue.isEmpty {  // things waiting: a lit "+N" tag, never red (red means a problem)
+                Text("+\(model.queue.count)")
+                    .font(Sig.mono(10, weight: .semibold)).foregroundColor(Sig.ground)
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Sig.light))
+                    .offset(x: 6, y: -5)
+                    .allowsHitTesting(false)
             }
         }
-        .contentShape(Circle())
+        .contentShape(Capsule())
         .gesture(dragGesture)
         .onTapGesture { onClick("toggle_card") }  // always the chat; anything waiting in the queue is listed in it
         .contextMenu {
@@ -326,6 +311,8 @@ struct OrbView: View {
             Button("Brief me") { onClick("brief_now") }
             Button("Type to Jarvis") { onClick("type") }
             Divider()
+            Button("Move to bottom centre") { onClick("corner:bc") }
+            Button("Move to top centre") { onClick("corner:tc") }
             Button("Move to top left") { onClick("corner:tl") }
             Button("Move to top right") { onClick("corner:tr") }
             Button("Move to bottom left") { onClick("corner:bl") }
@@ -340,7 +327,7 @@ struct OrbView: View {
     }
 
     var body: some View {
-        VStack(alignment: model.alignRight ? .trailing : .leading, spacing: 4) {
+        VStack(alignment: model.centered ? .center : (model.alignRight ? .trailing : .leading), spacing: SignalStrip.gap) {
             if model.alignBottom {
                 if showCard { card.transition(.opacity) }
                 orbView
@@ -375,8 +362,10 @@ final class OrbPanel: NSPanel {
     var onCardAction: ((CardAction) -> Void)?
 
     private static let pad: CGFloat = 10
-    private static let orbHalf: CGFloat = 24  // half of the 48pt orb box
-    private var contentSize = CGSize(width: 68, height: 68)
+    private static let halfW = SignalStrip.box.width / 2   // the strip box, shared with OrbView
+    private static let halfH = SignalStrip.box.height / 2
+    private static var minSize: CGSize { CGSize(width: 2 * (pad + halfW), height: 2 * (pad + halfH)) }
+    private var contentSize = OrbPanel.minSize
     private var orbCenter = NSPoint.zero
     private var dragStartMouse: NSPoint?
     private var dragStartCenter = NSPoint.zero
@@ -399,7 +388,7 @@ final class OrbPanel: NSPanel {
     }
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 68, height: 68),
+        super.init(contentRect: NSRect(origin: .zero, size: Self.minSize),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .floating
@@ -422,7 +411,7 @@ final class OrbPanel: NSPanel {
             onEscape: { [weak self] in self?.endTyping() }
         )
         let host = FirstClickHostingView(rootView: view)
-        host.frame = NSRect(x: 0, y: 0, width: 68, height: 68)
+        host.frame = NSRect(origin: .zero, size: Self.minSize)
         host.autoresizingMask = [.width, .height]
         host.sizingOptions = [.intrinsicContentSize]  // report the ideal size; we place the window ourselves, anchored on the orb
         contentView = host
@@ -430,7 +419,7 @@ final class OrbPanel: NSPanel {
         host.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: host, userInfo: nil))
         self.host = host
 
-        orbCenter = Self.savedCenter() ?? Self.defaultCenter(.br)
+        orbCenter = Self.savedCenter() ?? Self.defaultCenter(.bc)
         updateAlignment()
         relayout()
         // Re-measure shortly after every model change (the preference callback alone proved unreliable).
@@ -441,9 +430,9 @@ final class OrbPanel: NSPanel {
 
     /// Where the orb actually is on screen (for the self-test: it must not move when the card opens, grows or closes).
     var orbScreenCenter: NSPoint {
-        let reach = Self.pad + Self.orbHalf
-        return NSPoint(x: model.alignRight ? frame.maxX - reach : frame.minX + reach,
-                       y: model.alignBottom ? frame.minY + reach : frame.maxY - reach)
+        let rx = Self.pad + Self.halfW, ry = Self.pad + Self.halfH
+        return NSPoint(x: model.centered ? frame.midX : (model.alignRight ? frame.maxX - rx : frame.minX + rx),
+                       y: model.alignBottom ? frame.minY + ry : frame.maxY - ry)
     }
     var orbAnchor: NSPoint { orbCenter }
 
@@ -480,7 +469,7 @@ final class OrbPanel: NSPanel {
         if event.type == .leftMouseDown, !isKeyWindow {
             let p = convertPoint(toScreen: event.locationInWindow)
             let o = orbScreenCenter
-            if hypot(p.x - o.x, p.y - o.y) > Self.orbHalf + 4 { makeKey() }
+            if abs(p.x - o.x) > Self.halfW + 4 || abs(p.y - o.y) > Self.halfH + 4 { makeKey() }
         }
         super.sendEvent(event)
         if event.type == .mouseMoved { updateResizeCursor(at: convertPoint(toScreen: event.locationInWindow)) }
@@ -489,14 +478,14 @@ final class OrbPanel: NSPanel {
     // MARK: resizing: grab the card's outer side edge, its outer top/bottom edge, or the corner between them.
     // (The two edges next to the orb stay put: moving them would move the orb.)
 
-    private struct ResizeDrag { var mouse: NSPoint; var width: CGFloat; var height: CGFloat; var horizontal: Bool; var vertical: Bool }
+    private struct ResizeDrag { var mouse: NSPoint; var width: CGFloat; var height: CGFloat; var horizontal: Bool; var vertical: Bool; var grewRight = false }
     private var resizeDrag: ResizeDrag?
     private var showingResizeCursor = false
 
     /// The card's rectangle on screen (nil while it is not showing).
     private var cardScreenRect: NSRect? {
-        guard isVisible, model.cardVisible, frame.width > 2 * Self.pad + Self.orbHalf * 2 + 1 else { return nil }
-        let strip = Self.orbHalf * 2 + 4  // the orb and the gap above/below it
+        guard isVisible, model.cardVisible, frame.width > 2 * Self.pad + Self.halfW * 2 + 1 else { return nil }
+        let strip = Self.halfH * 2 + SignalStrip.gap  // the strip and the gap above/below it
         let minY = frame.minY + Self.pad + (model.alignBottom ? strip : 0), maxY = frame.maxY - Self.pad - (model.alignBottom ? 0 : strip)
         guard maxY - minY > 20 else { return nil }
         return NSRect(x: frame.minX + Self.pad, y: minY, width: frame.width - 2 * Self.pad, height: maxY - minY)
@@ -508,7 +497,8 @@ final class OrbPanel: NSPanel {
         let inside: CGFloat = 8, outside: CGFloat = 5  // the band straddles the edge, mostly on the card
         func near(_ v: CGFloat, _ edge: CGFloat, _ outward: CGFloat) -> Bool { let d = (v - edge) * outward; return d <= outside && d >= -inside }
         guard p.x >= c.minX - outside, p.x <= c.maxX + outside, p.y >= c.minY - outside, p.y <= c.maxY + outside else { return nil }
-        let h = model.alignRight ? near(p.x, c.minX, -1) : near(p.x, c.maxX, 1)
+        let h = model.centered ? (near(p.x, c.minX, -1) || near(p.x, c.maxX, 1))
+            : model.alignRight ? near(p.x, c.minX, -1) : near(p.x, c.maxX, 1)
         let v = !model.messages.isEmpty && (model.alignBottom ? near(p.y, c.maxY, 1) : near(p.y, c.minY, -1))
         return h || v ? (h, v) : nil
     }
@@ -516,7 +506,7 @@ final class OrbPanel: NSPanel {
     private func cursor(for z: (h: Bool, v: Bool)) -> NSCursor {
         if z.h && z.v {
             if #available(macOS 15.0, *) {
-                let pos: NSCursor.FrameResizePosition = model.alignBottom ? (model.alignRight ? .topLeft : .topRight) : (model.alignRight ? .bottomLeft : .bottomRight)
+                let pos: NSCursor.FrameResizePosition = model.centered ? (model.alignBottom ? .top : .bottom) : model.alignBottom ? (model.alignRight ? .topLeft : .topRight) : (model.alignRight ? .bottomLeft : .bottomRight)
                 return NSCursor.frameResize(position: pos, directions: .all)
             }
             return .crosshair
@@ -538,14 +528,17 @@ final class OrbPanel: NSPanel {
             guard let z = resizeZone(at: p), let c = cardScreenRect else { return false }
             if event.clickCount == 2 { resizeDrag = nil; model.customWidth = nil; model.customHeight = nil; return true }
             resizeDrag = ResizeDrag(mouse: NSEvent.mouseLocation, width: c.width,
-                                    height: model.customHeight ?? model.autoChatHeight, horizontal: z.h, vertical: z.v)
+                                    height: model.customHeight ?? model.autoChatHeight, horizontal: z.h, vertical: z.v,
+                                    grewRight: p.x > c.midX)
             cursor(for: z).set()
             return true
         case .leftMouseDragged:
             guard let d = resizeDrag else { return false }
             let m = NSEvent.mouseLocation  // screen position: the window itself changes size under the pointer
             if d.horizontal {
-                let dx = model.alignRight ? d.mouse.x - m.x : m.x - d.mouse.x  // the card grows away from the orb
+                // The card grows away from the strip; centred, it grows on both sides, so the dragged edge moves half as far as the width.
+                let dx = model.centered ? 2 * (d.grewRight ? m.x - d.mouse.x : d.mouse.x - m.x)
+                    : model.alignRight ? d.mouse.x - m.x : m.x - d.mouse.x
                 let hi = min(OrbView.widthRange.upperBound, model.room.width)
                 model.customWidth = min(max(d.width + dx, OrbView.widthRange.lowerBound), hi)
             }
@@ -715,7 +708,7 @@ final class OrbPanel: NSPanel {
 
     // MARK: geometry
 
-    private enum Corner { case tl, tr, bl, br }
+    private enum Corner { case tl, tr, bl, br, bc, tc }
 
     private static func screen(containing p: NSPoint) -> NSScreen? {
         NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main
@@ -723,12 +716,14 @@ final class OrbPanel: NSPanel {
 
     private static func defaultCenter(_ c: Corner) -> NSPoint {
         guard let f = NSScreen.main?.visibleFrame else { return NSPoint(x: 200, y: 200) }
-        let inset = pad + orbHalf + 6
+        let ix = pad + halfW + 6, iy = pad + halfH + 6
         switch c {
-        case .tl: return NSPoint(x: f.minX + inset, y: f.maxY - inset)
-        case .tr: return NSPoint(x: f.maxX - inset, y: f.maxY - inset)
-        case .bl: return NSPoint(x: f.minX + inset, y: f.minY + inset)
-        case .br: return NSPoint(x: f.maxX - inset, y: f.minY + inset)
+        case .tl: return NSPoint(x: f.minX + ix, y: f.maxY - iy)
+        case .tr: return NSPoint(x: f.maxX - ix, y: f.maxY - iy)
+        case .bl: return NSPoint(x: f.minX + ix, y: f.minY + iy)
+        case .br: return NSPoint(x: f.maxX - ix, y: f.minY + iy)
+        case .bc: return NSPoint(x: f.midX, y: f.minY + iy)
+        case .tc: return NSPoint(x: f.midX, y: f.maxY - iy)
         }
     }
 
@@ -747,20 +742,28 @@ final class OrbPanel: NSPanel {
     /// Card extends toward the middle of the screen so it never runs off an edge.
     private func updateAlignment() {
         guard let f = Self.screen(containing: orbCenter)?.visibleFrame else { return }
+        let snap = abs(orbCenter.x - f.midX) < 40  // near the middle: stick to it and centre the card
+        if snap { orbCenter.x = f.midX }
+        if model.centered != snap { model.centered = snap }
         model.alignRight = orbCenter.x > f.midX
         model.alignBottom = orbCenter.y < f.midY
-        let reach = Self.pad + Self.orbHalf
-        let windowW = model.alignRight ? orbCenter.x + reach - f.minX : f.maxX - (orbCenter.x - reach)
-        let windowH = model.alignBottom ? f.maxY - (orbCenter.y - reach) : orbCenter.y + reach - f.minY
-        let room = CGSize(width: floor(windowW - 2 * Self.pad), height: floor(windowH - 2 * Self.pad - Self.orbHalf * 2 - 4))
+        let rx = Self.pad + Self.halfW, ry = Self.pad + Self.halfH
+        let windowW = model.centered ? 2 * min(orbCenter.x - f.minX, f.maxX - orbCenter.x)
+            : model.alignRight ? orbCenter.x + rx - f.minX : f.maxX - (orbCenter.x - rx)
+        let windowH = model.alignBottom ? f.maxY - (orbCenter.y - ry) : orbCenter.y + ry - f.minY
+        let room = CGSize(width: floor(windowW - 2 * Self.pad), height: floor(windowH - 2 * Self.pad - Self.halfH * 2 - SignalStrip.gap))
         if room != model.room { model.room = room }
     }
 
     private func relayout() {
-        let w = max(contentSize.width, 68), h = max(contentSize.height, 68)
-        let reach = Self.pad + Self.orbHalf
-        var x = model.alignRight ? orbCenter.x + reach - w : orbCenter.x - reach
-        var y = model.alignBottom ? orbCenter.y - reach : orbCenter.y + reach - h
+        let w = max(contentSize.width, Self.minSize.width), h = max(contentSize.height, Self.minSize.height)
+        let rx = Self.pad + Self.halfW, ry = Self.pad + Self.halfH
+        if let vis = Self.screen(containing: orbCenter)?.visibleFrame {  // the whole strip stays on screen
+            orbCenter.x = min(max(orbCenter.x, vis.minX + rx), vis.maxX - rx)
+            orbCenter.y = min(max(orbCenter.y, vis.minY + ry), vis.maxY - ry)
+        }
+        var x = model.centered ? orbCenter.x - w / 2 : model.alignRight ? orbCenter.x + rx - w : orbCenter.x - rx
+        var y = model.alignBottom ? orbCenter.y - ry : orbCenter.y + ry - h
         if let vis = Self.screen(containing: orbCenter)?.visibleFrame {  // never leave the screen
             x = min(max(x, vis.minX), max(vis.minX, vis.maxX - w))
             y = min(max(y, vis.minY), max(vis.minY, vis.maxY - h))
@@ -876,6 +879,8 @@ final class OrbPanel: NSPanel {
         case "corner:tr": move(to: .tr)
         case "corner:bl": move(to: .bl)
         case "corner:br": move(to: .br)
+        case "corner:bc": move(to: .bc)
+        case "corner:tc": move(to: .tc)
         default: break
         }
         if !["hide", "clear", "open_queue", "toggle_card", "show", "type"].contains(action) && !action.hasPrefix("corner:") { onClick?(action) }
@@ -883,7 +888,7 @@ final class OrbPanel: NSPanel {
 
     func showConversation() { handle("show") }
     func moveToCorner(_ name: String) { handle("corner:\(name)") }
-    func resetPosition() { move(to: .br) }
+    func resetPosition() { move(to: .bc) }
 
     // MARK: model updates (main thread)
 
@@ -989,7 +994,7 @@ struct CopyButton: View {
         } label: {
             Image(systemName: done ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.secondary)
+                .foregroundColor(Sig.label)
                 .frame(width: 18, height: 18)
         }
         .buttonStyle(.plain)
@@ -1008,7 +1013,7 @@ struct ReplyView: View {
         VStack(alignment: .leading, spacing: 9) {
             if !line.text.isEmpty {
                 // Replies are written in Markdown: show bold, lists and headings, not the raw ** and -.
-                RichView(blocks: RichMarkdown.parse(line.text), bodySize: 14)
+                RichView(blocks: RichMarkdown.parse(line.text), bodySize: 15.5)
             }
             if let rich = line.rich { RichView(blocks: RichMarkdown.parse(rich)) }
             ForEach(line.cards) { CardView(card: $0, onAction: onCardAction) }

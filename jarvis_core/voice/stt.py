@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 
 import numpy as np
 
 from jarvis_core.config import VoiceCfg
 from jarvis_core.interfaces import STT, Transcript
+from jarvis_core.paths import audit_log
 
 log = logging.getLogger(__name__)
 
@@ -19,10 +21,49 @@ _HALLUCINATIONS = {
 }
 
 
+MAX_PROMPT_TERMS = 40  # Whisper reads at most ~224 tokens of prompt
+
+
 def build_prompt(extra_terms: list[str] | None = None) -> str:
+    """The vocabulary hint Whisper gets. It starts with the word list, not a phrase: on near-silence Whisper tends to
+    repeat its prompt back, and a prompt that opens with "Hey Jarvis." produced fake wake words out of noise."""
     terms = ["Jarvis", "WhatsApp", "iMessage", "Gmail", "LinkedIn", "Spotify", "Nifty", "Sensex"]
     terms += extra_terms or []
-    return "Hey Jarvis. Names and apps: " + ", ".join(dict.fromkeys(terms)) + "."
+    terms = list(dict.fromkeys(t.strip() for t in terms if t and t.strip()))[:MAX_PROMPT_TERMS]
+    return "Names and apps: " + ", ".join(terms) + "."
+
+
+_OPENED_BY = {"open_app", "quit_app", "close_app", "focus_app", "switch_to_app", "hide_app"}
+
+
+def vocabulary_terms(audit_file: Path | None = None, limit: int = 30) -> list[str]:
+    """Apps and names this person actually uses, so Whisper hears "Dia" and not "dapp".
+
+    Taken from the audit log (apps that were opened or closed successfully, most recent and most used first). Nothing
+    leaves the Mac: the list only biases the on-device recogniser."""
+    import collections
+    import json
+
+    path = audit_file or audit_log()
+    counts: collections.Counter[str] = collections.Counter()
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400_000))
+            lines = f.read().decode("utf-8", "ignore").splitlines()[1:]
+    except OSError:
+        return []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("kind") == "tool" and r.get("tool") in _OPENED_BY and r.get("ok"):
+            m = re.match(r"(?:Opened|Asked) (.+?)(?: to quit)?\.?$", str(r.get("result") or ""))
+            name = (m.group(1) if m else str((r.get("args") or {}).get("name") or "")).strip()
+            if 1 < len(name) <= 24 and name.lower() not in {"the", "it", "this"}:
+                counts[name] += 1
+    return [n for n, _ in counts.most_common(limit)]
 
 
 def filter_transcript(t: Transcript, audio_s: float) -> str:
@@ -80,6 +121,8 @@ class MlxWhisperSTT:
 
 
 def build_stt(cfg: VoiceCfg, extra_terms: list[str] | None = None) -> STT:
+    if extra_terms is None:
+        extra_terms = vocabulary_terms()
     prompt = build_prompt(extra_terms)
     if cfg.stt == "mlx-whisper":
         try:

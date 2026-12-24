@@ -160,6 +160,7 @@ async def test_a_no_drops_the_request_and_asks_again():
         await rig.daemon._begin_listening("hotkey")
         await rig.say_utterance()
         await rig.wait_state(State.CONFIRMING, timeout=5)
+        await _wait_for(lambda: rig.tts.spoken and rig.tts.spoken[-1] == "Is that right?")
         await rig.say_utterance()
         await rig.wait_state(State.FOLLOW_UP, State.IDLE)
         assert rig.assistant.history.messages() == []

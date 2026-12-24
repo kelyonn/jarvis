@@ -399,7 +399,7 @@ async def test_quiet_room_gate_skips_wake_model_then_catches_speech():
 
 
 async def test_echo_filter_matches_a_partial_tail_with_different_number_formats():
-    rig = await Rig(replies=["Right, two things. Battery's at 15 percent, might want to plug in soon. "
+    rig = await Rig(replies=["Battery's at 15 percent, might want to plug in soon. "
                              "Ethereum's up 6.9 percent, now at 2,430."], stt_texts=["what's new"]).start()
     try:
         await rig.wake_and_speak()
@@ -535,7 +535,7 @@ async def test_interrupting_an_announcement_stops_it_and_starts_the_new_task():
         await rig.feed(SPEECH, 32)  # you talk over it
         await rig.wait_state(State.LISTENING)
         assert ("stop_audio",) in rig.frontend.log
-        assert await asyncio.wait_for(caller, 3) is False  # the announcing task ended without crashing its caller
+        assert await asyncio.wait_for(caller, 3) is True  # ended without crashing its caller; True so a stopped update is not queued again
         await rig.feed(SPEECH, 10)
         await rig.feed(SILENCE, 45)  # the new request
         await asyncio.sleep(0.3)
@@ -956,6 +956,7 @@ async def test_space_mode_does_not_listen_while_jarvis_talks_and_space_interrupt
     cfg = Config()
     cfg.activation.wake_gate_rms = 0
     cfg.activation.space_to_interrupt = True
+    cfg.activation.voice_stop = False  # the spoken "stop" has its own tests; this one covers Space alone
     rig = Rig(auto_finish=False, cfg=cfg, stt_texts=["tell me a story", "open mail"])
     rig.frontend.supports_aec = True  # the strongest case for voice interruption: it is still off in this mode
     await rig.start()

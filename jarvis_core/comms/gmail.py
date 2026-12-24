@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import time
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import parseaddr, parsedate_to_datetime
@@ -184,6 +185,10 @@ class GmailClient:
         return {"draft_id": res.get("id", ""), "message_id": msg_id, "url": compose_url(msg_id or res.get("id", ""))}
 
 
+BACKOFF_START_S = 300.0  # an account that fails is left alone for 5 minutes, then 10, 20 ... up to 6 hours
+BACKOFF_MAX_S = 6 * 3600.0
+
+
 class MultiGmail:
     """Several Gmail accounts behind the one :class:`GmailClient` interface. Unread mail and searches cover every account
     (each item says which one in ``meta["account"]``); a thread or reply goes back to the account it came from, and a
@@ -198,6 +203,8 @@ class MultiGmail:
         self.primary = next(iter(clients))
         self._owner: dict[str, str] = {}  # thread / message id -> account label
         self.disabled_reason = ""
+        self._down_until: dict[str, float] = {}  # account -> monotonic time before which it is not asked again
+        self._fails: dict[str, int] = {}
 
     def check(self) -> tuple[bool, str]:
         results = {k: c.check() for k, c in self.clients.items()}
@@ -223,12 +230,24 @@ class MultiGmail:
 
     async def _each(self, call: str, *args: Any, **kw: Any) -> list[Item]:
         async def one(label: str, c: GmailClient) -> list[Item]:
+            if time.monotonic() < self._down_until.get(label, 0.0):
+                return []  # failing; not asked again until its back-off ends (a dead sign-in was retried thousands of times)
             if not c.available():
                 return []
             try:
-                return self._tag(label, await getattr(c, call)(*args, **kw))
+                items = self._tag(label, await getattr(c, call)(*args, **kw))
+                self._fails.pop(label, None)
+                self._down_until.pop(label, None)
+                return items
             except Exception as e:  # noqa: BLE001 - one account being down must not hide the others
-                log.warning("gmail account %s failed: %s", label, e)
+                n = self._fails[label] = self._fails.get(label, 0) + 1
+                wait = min(BACKOFF_START_S * 2 ** (n - 1), BACKOFF_MAX_S)
+                self._down_until[label] = time.monotonic() + wait
+                if n == 1:  # say it once, with what to do; the retries are quiet
+                    log.warning("gmail account %s failed: %s (next try in %d min; if sign-in expired, run `jarvisd google`)",
+                                label, e, wait // 60)
+                else:
+                    log.debug("gmail account %s still failing (%d): %s", label, n, e)
                 return []
 
         batches = await asyncio.gather(*(one(k, c) for k, c in self.clients.items()))

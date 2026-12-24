@@ -38,6 +38,10 @@ _KEYWORDS: dict[str, str] = {
     "ui": r"\bclick|\bpress\b|\btap\b|button|\bmenu\b|checkbox|toggle|tick |untick|text field|type (?:in|into)|fill (?:in|out)|"
           r"turn (?:on|off) the|switch (?:on|off) the|select the|\btab\b|scroll|dropdown|slider",
     "math": r"calculat|comput|solve|equation|integral|derivative|differentiat|simplif|factori|expand|limit of|\d\s*[-+*/^x×÷]\s*\d|\d\s*%|percent|square root|sqrt|cube root|log\b|\bsin\b|\bcos\b|\btan\b|how much is|what(?:'s| is) \d",
+    "utility": r"convert|how many (?:km|miles|kilo|pounds|ounces|feet|inches|meters|litres|liters|gallons|cups|grams|mb|gb)|"
+               r"\bin (?:km|miles|kg|pounds|fahrenheit|celsius|feet|inches|meters|litres|liters|gigabytes|megabytes)\b|"
+               r"time (?:is it )?in\b|what time (?:is it )?in|time difference|days? (?:until|till|since|from)|how long (?:until|till)|"
+               r"what day (?:is|was|will)|which day|downloads?\b|latest file|newest file|recent(?:ly)? (?:file|download|saved)|just downloaded",
     "briefing": r"brief|weather|forecast|rain|market|stock|nifty|sensex|nasdaq|s&p|bitcoin|btc|ethereum|\beth\b|news|headline|"
                 r"calendar|meeting|schedule|agenda|today|tomorrow|event",
 }

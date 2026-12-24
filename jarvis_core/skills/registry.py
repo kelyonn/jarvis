@@ -24,6 +24,7 @@ CORE_MODULES = [
     "jarvis_core.skills.routines",
     "jarvis_core.skills.more",
     "jarvis_core.skills.calc",
+    "jarvis_core.skills.utility",
     "jarvis_core.skills.ui_tools",
 ]
 

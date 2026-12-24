@@ -136,6 +136,11 @@ class Agent:
         self._recent_categories: list[set[str]] = []  # categories used in the last few turns
         self.plan: TurnPlan | None = None  # how this turn is being handled (kind, reasoning technique, length, sampling)
         self._last_kind = "chat"
+        # One card per turn. A tool's card is held until the turn knows how it went, so a failed first guess ("couldn't find
+        # an app called dapp") never flashes an error card in front of the retry that worked.
+        self._held_card: dict[str, Any] | None = None
+        self._held_error: dict[str, Any] | None = None
+        self._held_error_tool = ""
 
     # ------------------------------------------------------------------ public
 
@@ -144,11 +149,15 @@ class Agent:
         return self.pending is not None and self._clock() - self.pending.created <= CONFIRM_TTL_S
 
     async def respond(self, user_text: str) -> AsyncIterator[str]:
+        self._held_card = self._held_error = None
         try:
             async for chunk in self._respond(user_text):
+                if self._held_card is not None:  # the answer is starting: show what the tools produced
+                    await self._flush_card()
                 yield chunk
         finally:
             self.interrupted = False
+            await self._flush_card()
 
     async def _respond(self, user_text: str) -> AsyncIterator[str]:
         self.tools_used = []
@@ -219,7 +228,12 @@ class Agent:
         if gate.check(tool, self.ctx, args).action != "allow":
             return None
         self.tools_used = []
+        self._held_card = self._held_error = None
         result = await self._invoke(tool, args)
+        if result.startswith("Error:"):
+            self._held_error = None  # the agent takes over and will retry: its outcome decides what is shown
+            return None
+        await self._flush_card()
         offer = self._offer_shortcut(result)
         if offer:
             self.history.add({"role": "user", "content": user_text})
@@ -620,15 +634,34 @@ class Agent:
         return out
 
     async def _show_card(self, tool: Tool, args: dict[str, Any], out: str, ok: bool) -> None:
-        """Send the tool's rich card (if it made one, or one can be built from its result) to the window. Never fails a turn."""
+        """Hold the tool's rich card (if it made one, or one can be built from its result) until the turn decides what to show.
+
+        A success replaces anything held and discards earlier errors; an error is only shown when nothing better came after
+        it. Never fails a turn."""
         try:
             card = self.ctx.state.pop("card", None)
             if card is None and ok:
                 card = cards.clean(cards.auto_card(tool.name, args, out, self.ctx))
             elif card is None and out.startswith("Error:") and tool.category not in ("memory",):
                 card = cards.clean(cards.error_card(out[len("Error:"):].strip().rstrip(".")))
-            fe = self.ctx.frontend
-            if card is not None and fe is not None:
-                await fe.card(card)
+            if ok and self._held_error_tool == tool.name:
+                self._held_error = None  # the same tool worked on a later try: the earlier failure was a false start
+            if card is None:
+                return
+            if card.get("tone") == "error":
+                self._held_error, self._held_error_tool = card, tool.name
+            else:
+                self._held_card, self._held_error = card, None
         except Exception:  # pragma: no cover - a card is a nicety, the spoken reply is the answer
+            log.debug("card failed", exc_info=True)
+
+    async def _flush_card(self) -> None:
+        card = self._held_card or self._held_error
+        self._held_card = self._held_error = None
+        fe = self.ctx.frontend
+        if card is None or fe is None:
+            return
+        try:
+            await fe.card(card)
+        except Exception:  # pragma: no cover
             log.debug("card failed", exc_info=True)

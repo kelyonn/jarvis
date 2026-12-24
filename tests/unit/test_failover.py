@@ -137,3 +137,4 @@ async def test_backup_model_switch_is_announced_by_the_nim_client(monkeypatch):
     assert said == ["The main model isn't responding, so I've switched to a backup."]
     _ = [e async for e in llm.stream_chat([{"role": "user", "content": "hi"}])]
     assert len(said) == 1  # said once, not on every turn
+

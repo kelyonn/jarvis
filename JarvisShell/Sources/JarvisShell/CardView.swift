@@ -8,13 +8,13 @@ struct CardView: View {
     let card: CardData
     var onAction: (CardAction) -> Void
 
-    private static let tileFill = Color.white.opacity(0.06)
-    private static let hairline = Color.white.opacity(0.1)
-    private static let link = Color(red: 0.553, green: 0.722, blue: 1.0)
-    private static let up = Color(red: 0.498, green: 0.839, blue: 0.604)
-    private static let down = Color(red: 1.0, green: 0.541, blue: 0.502)
-    private static let amber = Color(red: 0.96, green: 0.72, blue: 0.2)
-    private static let red = Color(red: 0.95, green: 0.36, blue: 0.33)
+    private static let tileFill = Sig.panel
+    private static let hairline = Sig.line
+    private static let link = Sig.light
+    private static let up = Sig.green
+    private static let down = Sig.hex(0xFF8A80)  // falling numbers: softer than the problem red
+    private static let amber = Sig.amber
+    private static let red = Sig.red
 
     private var accent: Color? {
         switch card.tone {
@@ -30,7 +30,7 @@ struct CardView: View {
         case "up": return Self.up
         case "down": return Self.down
         case "warn": return Self.amber
-        default: return .primary
+        default: return Sig.text
         }
     }
 
@@ -39,14 +39,14 @@ struct CardView: View {
             header
             if !card.big.isEmpty { glance }
             if !card.title.isEmpty && card.kind != "media" {
-                Text(card.title).font(.system(size: 14.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(card.title).font(.system(size: 16, weight: .semibold)).foregroundColor(Sig.text).fixedSize(horizontal: false, vertical: true)
             }
             if card.kind == "media" { media }
             if !card.subtitle.isEmpty && card.kind != "media" {
-                Text(card.subtitle).font(.system(size: 12.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(card.subtitle).font(.system(size: 13)).foregroundColor(Sig.mute).fixedSize(horizontal: false, vertical: true)
             }
             if !card.body.isEmpty {
-                Text(card.body).font(.system(size: 13)).lineSpacing(2).foregroundColor(.primary.opacity(0.85))
+                Text(card.body).font(.system(size: 13.5)).lineSpacing(2).foregroundColor(Sig.mute)
                     .lineLimit(6).fixedSize(horizontal: false, vertical: true)
             }
             if !card.code.isEmpty { code }
@@ -55,15 +55,15 @@ struct CardView: View {
             if !card.items.isEmpty { items }
             if let p = card.progress, card.kind != "media" { bar(p) }
             if !card.footnote.isEmpty {
-                Text(card.footnote).font(.system(size: 11.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(card.footnote).sigLabel(Sig.faint, size: 9.5).fixedSize(horizontal: false, vertical: true)
             }
             if !card.actions.isEmpty { actions }
         }
-        .padding(11)
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Self.tileFill))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(accent?.opacity(card.tone == "success" ? 0.0 : 0.5) ?? Self.hairline, lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Self.tileFill))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(accent?.opacity(0.6) ?? Sig.edge, lineWidth: 1))
     }
 
     // MARK: pieces
@@ -72,11 +72,10 @@ struct CardView: View {
         if !card.kicker.isEmpty || !card.icon.isEmpty {
             HStack(spacing: 6) {
                 if !card.icon.isEmpty {
-                    Image(systemName: card.icon).font(.system(size: 11.5, weight: .medium)).foregroundColor(accent ?? .secondary)
+                    Image(systemName: card.icon).font(.system(size: 10.5, weight: .medium)).foregroundColor(accent ?? Sig.label)
                 }
                 if !card.kicker.isEmpty {
-                    Text(card.kicker).font(.system(size: 11.5, weight: .medium)).foregroundColor(accent ?? .secondary)
-                        .lineLimit(1)
+                    Text(card.kicker).sigLabel(accent ?? Sig.label).lineLimit(1)
                 }
             }
         }
@@ -84,18 +83,19 @@ struct CardView: View {
 
     private var glance: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(card.big).font(.system(size: 30, weight: .semibold, design: .rounded))
-            if !card.bigNote.isEmpty { Text(card.bigNote).font(.system(size: 12.5)).foregroundColor(.secondary) }
+            DotText(text: card.big, dot: 4.6, color: accent ?? Sig.light).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+            if !card.bigNote.isEmpty { Text(card.bigNote).font(.system(size: 13)).foregroundColor(Sig.mute) }
         }
     }
 
     private var media: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.1)).frame(width: 44, height: 44)
-                .overlay(Image(systemName: "music.note").foregroundColor(.secondary))
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Sig.ground).frame(width: 44, height: 44)
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Sig.edge, lineWidth: 1))
+                .overlay(Image(systemName: "music.note").foregroundColor(Sig.label))
             VStack(alignment: .leading, spacing: 1) {
                 Text(card.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(card.subtitle).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                Text(card.subtitle).font(.system(size: 12)).foregroundColor(Sig.mute).lineLimit(1)
             }
         }
     }
@@ -106,17 +106,17 @@ struct CardView: View {
                 .padding(8).fixedSize(horizontal: true, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.38)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Sig.ground))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Sig.line, lineWidth: 1))
     }
 
     private var chips: some View {
         FlowRow(spacing: 5) {
             ForEach(Array(card.chips.enumerated()), id: \.offset) { _, c in
-                Text(c.text).font(.system(size: 11.5)).lineLimit(1)
-                    .foregroundColor(c.warn ? Self.amber : .primary.opacity(0.9))
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(c.warn ? Self.amber.opacity(0.16) : Color.white.opacity(0.1)))
+                Text(c.text).font(Sig.mono(10.5)).lineLimit(1)
+                    .foregroundColor(c.warn ? Self.amber : Sig.soft)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(c.warn ? Self.amber.opacity(0.6) : Sig.control, lineWidth: 1))
             }
         }
     }
@@ -127,9 +127,9 @@ struct CardView: View {
                 VStack(spacing: 0) {
                     if i > 0 || card.kind == "facts" { Rectangle().fill(Self.hairline).frame(height: 0.5).opacity(i == 0 ? 0 : 1) }
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(r.label).font(.system(size: 12.5)).foregroundColor(.secondary)
+                        Text(r.label).sigLabel(Sig.label, size: 9.5)
                         Spacer(minLength: 6)
-                        Text(r.value).font(.system(size: 12.5)).foregroundColor(tone(r.tone)).multilineTextAlignment(.trailing)
+                        Text(r.value).font(.system(size: 13, design: r.tone.isEmpty ? .default : .monospaced)).foregroundColor(tone(r.tone)).multilineTextAlignment(.trailing)
                             .textSelection(.enabled)
                     }
                     .padding(.vertical, 5)
@@ -145,19 +145,19 @@ struct CardView: View {
                     if i > 0 { Rectangle().fill(Self.hairline).frame(height: 0.5) }
                     HStack(spacing: 9) {
                         if !it.initial.isEmpty {
-                            Text(it.initial).font(.system(size: 10.5, weight: .semibold)).frame(width: 24, height: 24)
-                                .background(Circle().fill(Color.white.opacity(0.12)))
+                            Text(it.initial).font(Sig.mono(10.5, weight: .semibold)).foregroundColor(Sig.text).frame(width: 24, height: 24)
+                                .overlay(Circle().strokeBorder(Sig.control, lineWidth: 1))
                         } else if it.unread {
                             Circle().fill(Self.link).frame(width: 6, height: 6)
                         }
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(it.title).font(.system(size: 12.5, weight: it.unread ? .semibold : .regular)).lineLimit(1)
+                            Text(it.title).font(.system(size: 13, weight: it.unread ? .semibold : .regular)).foregroundColor(Sig.text).lineLimit(1)
                             if !it.subtitle.isEmpty {
-                                Text(it.subtitle).font(.system(size: 11.5)).foregroundColor(.secondary).lineLimit(1)
+                                Text(it.subtitle).font(.system(size: 12)).foregroundColor(Sig.mute).lineLimit(1)
                             }
                         }
                         Spacer(minLength: 6)
-                        if !it.trailing.isEmpty { Text(it.trailing).font(.system(size: 11.5)).foregroundColor(.secondary) }
+                        if !it.trailing.isEmpty { Text(it.trailing).font(Sig.mono(10.5)).foregroundColor(Sig.label) }
                     }
                     .padding(.vertical, 6)
                 }
@@ -168,8 +168,8 @@ struct CardView: View {
     private func bar(_ p: Double) -> some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                Capsule().fill(p < 0.2 ? Self.amber : Color.primary.opacity(0.85)).frame(width: g.size.width * p)
+                Capsule().fill(Sig.control)
+                Capsule().fill(p < 0.2 ? Self.amber : Sig.light).frame(width: g.size.width * p)
             }
         }
         .frame(height: 4)
@@ -178,14 +178,8 @@ struct CardView: View {
     private var actions: some View {
         FlowRow(spacing: 6) {
             ForEach(Array(card.actions.enumerated()), id: \.offset) { _, a in
-                Button { onAction(a) } label: {
-                    Text(a.label).font(.system(size: 12, weight: .medium))
-                        .foregroundColor(a.primary ? Color(white: 0.11) : .primary)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(a.primary ? Color(white: 0.92) : Color.white.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
+                Button { onAction(a) } label: { Text(a.label) }
+                    .buttonStyle(SigButtonStyle(primary: a.primary, tint: card.tone == "confirm" ? Self.amber : nil))
                 .help(a.kind == .url ? "Opens in your browser" : a.kind == .copy ? "Copies to the clipboard" : "Same as saying: \(a.value)")
             }
         }

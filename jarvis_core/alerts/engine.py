@@ -21,7 +21,7 @@ from jarvis_core.policy.quiet import in_quiet_hours
 log = logging.getLogger(__name__)
 
 TICK_S = 20.0
-BATCH = 3
+BATCH = 2
 RULE_TIMEOUT_S = 25.0
 
 
@@ -35,7 +35,7 @@ def render_speech(a: Alert, now: float) -> str:
 def compose_batch(alerts: list[Alert], now: float, *, held: bool) -> str:
     if len(alerts) == 1:
         return render_speech(alerts[0], now)
-    lead = "Sir, a few things came up while you were busy." if held else "Sir, a few things."
+    lead = "Sir, while you were busy." if held else "Sir."
     return " ".join([lead, *(render_speech(a, now) for a in alerts)])
 
 
@@ -70,6 +70,7 @@ class AlertEngine:
         self._task: asyncio.Task | None = None
         self._awake = True
         self._flushing = False
+        self._last_spoken = -1e9
         self._last_poll = -1e9
         self._held_since: float | None = None
         self.last_offer: dict[str, Any] | None = None
@@ -160,7 +161,7 @@ class AlertEngine:
         if not len(self.queue):
             self._held_since = None
             return False
-        if not force and not self._can_deliver_now():
+        if not force and (not self._can_deliver_now() or self._clock() - self._last_spoken < self.cfg.alerts.min_gap_minutes * 60):
             return False
         if not self._is_free():
             return False
@@ -176,6 +177,7 @@ class AlertEngine:
             if not ok:
                 self.queue.restore(batch)
                 return False
+            self._last_spoken = self._clock()
             offers = [a.payload["offer"] for a in batch if "offer" in a.payload]
             if offers:
                 policy = self.env.services.get("offers")

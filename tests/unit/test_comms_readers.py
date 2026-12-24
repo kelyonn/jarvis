@@ -514,3 +514,35 @@ async def test_multi_gmail_merges_accounts_and_routes_threads():
     assert work.drafts and not main.drafts
     await multi.create_draft(to="a@b.c", subject="s", body="b")
     assert main.drafts  # a new email goes out from the main account
+
+
+async def test_a_failing_gmail_account_is_backed_off_not_hammered(monkeypatch, caplog):
+    import logging
+
+    from jarvis_core.comms import gmail as G
+
+    class Dead:
+        calls = 0
+
+        def check(self):
+            return True, ""
+
+        def available(self):
+            return True
+
+        async def unread(self, since=None, max_items=15):
+            Dead.calls += 1
+            raise RuntimeError("Google token refresh failed (400)")
+
+    now = [1000.0]
+    monkeypatch.setattr(G.time, "monotonic", lambda: now[0])
+    multi = G.MultiGmail({"old": Dead()})
+    with caplog.at_level(logging.WARNING, logger="jarvis_core.comms.gmail"):
+        for _ in range(5):
+            assert await multi.unread() == []
+    assert Dead.calls == 1  # the next four polls were skipped during the back-off
+    assert sum("failed" in r.message for r in caplog.records) == 1
+    now[0] += G.BACKOFF_START_S + 1
+    await multi.unread()
+    assert Dead.calls == 2  # tried again once the wait was over, and the wait doubles
+    assert multi._down_until["old"] - now[0] > G.BACKOFF_START_S

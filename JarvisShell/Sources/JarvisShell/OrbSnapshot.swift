@@ -15,6 +15,33 @@ enum OrbSnapshot {
             ("confirming", .confirming, "Delete my downloads folder", "", "This will move 14 files to the Trash. Shall I proceed, sir?"),
         ]
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func shoot(_ view: some View, _ size: CGSize, _ name: String) {
+            let h = NSHostingView(rootView: view)
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.contentView = h
+            h.frame = NSRect(origin: .zero, size: size)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            h.layoutSubtreeIfNeeded()
+            if let rep = h.bitmapImageRepForCachingDisplay(in: h.bounds) {
+                h.cacheDisplay(in: h.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            }
+        }
+        let mem = MemoryModel(bridge: MemoryBridge())
+        mem.groups = [MemoryGroup(kind: "fact", title: "About you", items: [
+            MemoryItem(id: "1", text: "Studies at PESU, final year", date: "12 Nov"),
+            MemoryItem(id: "2", text: "Prefers short spoken answers", date: "3 Dec")]),
+                      MemoryGroup(kind: "people", title: "People", items: [MemoryItem(id: "3", text: "Naan is a classmate", date: "29 Nov")])]
+        let memView = MemoryView(model: mem)
+        shoot(memView, CGSize(width: 560, height: 460), "memory")
+        let st = MenuStatus(); st.text = "Jarvis: idle"; st.state = .listening
+        shoot(MenuHeader(status: st), CGSize(width: 300, height: 64), "menu_header")
+        let glyphs: [(OrbStateName, Bool)] = [(.idle, false), (.listening, false), (.confirming, false), (.error, false), (.idle, true)]
+        shoot(HStack(spacing: 14) {
+            ForEach(Array(glyphs.enumerated()), id: \.offset) { _, g in
+                Image(nsImage: MenuGlyph.image(g.0, muted: g.1)).renderingMode(.original)
+            }
+        }.padding(10).background(Color.white), CGSize(width: 200, height: 34), "menu_glyphs")
         let chat = OrbModel()
         chat.state = .followUp
         chat.customHeight = 700  // tall enough to show the whole conversation in the snapshot
@@ -30,7 +57,7 @@ enum OrbSnapshot {
         ]
         // A real AppKit view renders scroll views, which ImageRenderer cannot.
         let host = NSHostingView(rootView: OrbView(model: chat, onClick: { _ in }, onSize: { _ in }, onDrag: { _ in })
-            .background(Color(red: 0.85, green: 0.87, blue: 0.9)))
+            .background(Color(red: 0.16, green: 0.14, blue: 0.13)))
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 900), styleMask: [.borderless], backing: .buffered, defer: false)
         win.contentView = host
         host.frame = NSRect(x: 0, y: 0, width: 520, height: 900)
@@ -55,7 +82,7 @@ enum OrbSnapshot {
             m.state = .followUp
             m.messages = [ChatLine(fromUser: true, text: q), ChatLine(fromUser: false, text: spoken, rich: md)]
             let h = NSHostingView(rootView: OrbView(model: m, onClick: { _ in }, onSize: { _ in }, onDrag: { _ in })
-                .background(Color(red: 0.85, green: 0.87, blue: 0.9)))
+                .background(Color(red: 0.16, green: 0.14, blue: 0.13)))
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 620), styleMask: [.borderless], backing: .buffered, defer: false)
             w.contentView = h
             h.frame = NSRect(x: 0, y: 0, width: 660, height: 620)
@@ -111,7 +138,7 @@ enum OrbSnapshot {
             if let c = CardData.parse(dict) { line.cards = [c] }
             m.messages = [ChatLine(fromUser: true, text: q), line]
             let h = NSHostingView(rootView: OrbView(model: m, onClick: { _ in }, onSize: { _ in }, onDrag: { _ in })
-                .background(Color(red: 0.85, green: 0.87, blue: 0.9)))
+                .background(Color(red: 0.16, green: 0.14, blue: 0.13)))
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 440), styleMask: [.borderless], backing: .buffered, defer: false)
             w.contentView = h
             h.frame = NSRect(x: 0, y: 0, width: 660, height: 440)
@@ -124,11 +151,11 @@ enum OrbSnapshot {
         }
         for (name, state, user, reply, notice) in cases {
             let m = OrbModel()
-            m.state = state; m.notice = notice
+            m.state = state; m.notice = notice; m.centered = true
             if !user.isEmpty { m.messages.append(ChatLine(fromUser: true, text: user)) }
             if !reply.isEmpty { m.messages.append(ChatLine(fromUser: false, text: reply)) }
             let view = OrbView(model: m, onClick: { _ in }, onSize: { _ in }, onDrag: { _ in })
-                .background(Color(red: 0.85, green: 0.87, blue: 0.9))
+                .background(Color(red: 0.16, green: 0.14, blue: 0.13))
             let r = ImageRenderer(content: view)
             r.scale = 2
             guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
@@ -189,6 +216,7 @@ enum OrbSelfTest {
         let spots: [(String, NSPoint)] = [
             ("bottom-right", NSPoint(x: vis.maxX - 40, y: vis.minY + 40)), ("top-left", NSPoint(x: vis.minX + 40, y: vis.maxY - 40)),
             ("top-right", NSPoint(x: vis.maxX - 40, y: vis.maxY - 40)), ("bottom-left", NSPoint(x: vis.minX + 40, y: vis.minY + 40)),
+            ("bottom-centre", NSPoint(x: vis.midX, y: vis.minY + 40)), ("top-centre", NSPoint(x: vis.midX, y: vis.maxY - 40)),
             ("middle", NSPoint(x: vis.midX, y: vis.midY)), ("just below middle", NSPoint(x: vis.midX + 5, y: vis.midY - 5)),
         ]
         let long = String(repeating: "Naan wrote that he cannot make it tonight and asked whether we could move the whole thing to Friday. ", count: 6)
@@ -215,7 +243,7 @@ enum OrbSelfTest {
             q.orderFrontRegardless(); settle()
             guard let before = q.orbPixelCenter() else { check("orb pixels found at \(name)", false); continue }
             let f = q.frame
-            let big = NSRect(x: q.model.alignRight ? f.minX - 180 : f.minX, y: q.model.alignBottom ? f.minY : f.minY - 220,
+            let big = NSRect(x: q.model.centered ? f.minX - 90 : q.model.alignRight ? f.minX - 180 : f.minX, y: q.model.alignBottom ? f.minY : f.minY - 220,
                              width: f.width + 180, height: f.height + 220)
             q.setFrame(big, display: false)  // content not yet re-laid out for the new size
             guard let during = q.orbPixelCenter() else { check("orb pixels found while growing at \(name)", false); continue }
