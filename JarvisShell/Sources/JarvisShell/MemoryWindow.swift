@@ -84,39 +84,64 @@ struct MemoryView: View {
     @State private var confirmClear = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            TextField("Search what Jarvis remembers", text: $model.query)
-                .textFieldStyle(.roundedBorder)
-                .padding(10)
-                .onSubmit { model.refresh() }
-                .onChange(of: model.query) { _, _ in model.refresh() }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 14) {
+                DotText(text: "\(model.total)", dot: 5)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Remembered").sigLabel()
+                    Text("Things Jarvis knows about you. Edit or forget any of them.")
+                        .font(.system(size: 12.5)).foregroundColor(Sig.mute)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundColor(Sig.label)
+                TextField("", text: $model.query, prompt: Text("Search what Jarvis remembers").foregroundColor(Sig.faint))
+                    .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(Sig.text)
+                    .onSubmit { model.refresh() }
+                    .onChange(of: model.query) { _, _ in model.refresh() }
+            }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Sig.panel))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Sig.line, lineWidth: 1))
+            .padding(.horizontal, 20)
             if let e = model.error {
-                Text(e).font(.callout).foregroundStyle(.red).padding(.horizontal, 10).padding(.bottom, 6)
+                Text(e).font(.system(size: 12.5)).foregroundColor(Sig.red).padding(.horizontal, 20).padding(.top, 8)
             }
             if model.groups.isEmpty && !model.loading {
                 Spacer()
                 Text(model.query.isEmpty ? "Jarvis doesn't remember anything about you yet." : "Nothing matches that.")
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundColor(Sig.label).frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                List {
-                    ForEach(model.groups) { group in
-                        Section(group.title) {
-                            ForEach(group.items) { item in row(item) }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(model.groups) { group in
+                            Text("\(group.title) · \(group.items.count)").sigLabel()
+                                .padding(.top, 18).padding(.bottom, 6)
+                            ForEach(group.items) { item in
+                                row(item)
+                                    .padding(.vertical, 9)
+                                    .overlay(alignment: .top) { Rectangle().fill(Sig.line).frame(height: 1) }
+                            }
                         }
                     }
+                    .padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
-            Divider()
             HStack {
-                Text("\(model.total) remembered").foregroundStyle(.secondary).font(.callout)
+                Text("Stored on this Mac").sigLabel(Sig.faint, size: 9.5)
                 Spacer()
-                Button("Forget everything…", role: .destructive) { confirmClear = true }
+                Button("Forget everything…") { confirmClear = true }
+                    .buttonStyle(SigButtonStyle())
                     .disabled(model.total == 0 && model.query.isEmpty)
             }
-            .padding(10)
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(Sig.line).frame(height: 1) }
         }
-        .frame(minWidth: 460, minHeight: 360)
+        .frame(minWidth: 480, minHeight: 380)
+        .background(Sig.ground)
+        .environment(\.colorScheme, .dark)
         .onAppear { model.refresh() }
         .alert("Forget this?", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } })) {
             Button("Forget", role: .destructive) { if let i = toDelete { model.forget(i) }; toDelete = nil }
@@ -130,20 +155,23 @@ struct MemoryView: View {
 
     @ViewBuilder private func row(_ item: MemoryItem) -> some View {
         if model.editingID == item.id {
-            HStack {
-                TextField("", text: $model.draft).textFieldStyle(.roundedBorder).onSubmit { model.saveEdit() }
-                Button("Save") { model.saveEdit() }.keyboardShortcut(.defaultAction)
-                Button("Cancel") { model.cancelEditing() }.keyboardShortcut(.cancelAction)
+            HStack(spacing: 8) {
+                TextField("", text: $model.draft).textFieldStyle(.plain).font(.system(size: 13.5)).foregroundColor(Sig.text)
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Sig.rim, lineWidth: 1))
+                    .onSubmit { model.saveEdit() }
+                Button("Save") { model.saveEdit() }.buttonStyle(SigButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                Button("Cancel") { model.cancelEditing() }.buttonStyle(SigButtonStyle()).keyboardShortcut(.cancelAction)
             }
         } else {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.text)
-                    if !item.date.isEmpty { Text(item.date).font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                Button { model.startEditing(item) } label: { Image(systemName: "pencil") }.buttonStyle(.borderless).help("Edit")
-                Button { toDelete = item } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help("Forget")
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(item.text).font(.system(size: 13.5)).foregroundColor(Sig.text).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !item.date.isEmpty { Text(item.date).font(Sig.mono(10.5)).foregroundColor(Sig.label) }
+                Button { model.startEditing(item) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless).foregroundColor(Sig.label).help("Edit")
+                Button { toDelete = item } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).foregroundColor(Sig.label).help("Forget")
             }
         }
     }
@@ -161,6 +189,9 @@ final class MemoryWindowController {
             w.title = "What Jarvis remembers"
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: MemoryView(model: model))
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.titlebarAppearsTransparent = true
+            w.backgroundColor = NSColor(srgbRed: 0.043, green: 0.043, blue: 0.047, alpha: 1)
             w.center()
             window = w
         } else {

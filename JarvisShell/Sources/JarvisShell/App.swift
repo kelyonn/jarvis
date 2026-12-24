@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import SwiftUI
 import JarvisShellCore
 import UserNotifications
 
@@ -113,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.coreConnected = up
                 if !up { self?.coreWantsCapture = false; self?.applyMic() }  // never leave the mic open without the core
                 self?.refreshStatus()
+                self?.refreshGlyph()
                 if up, let self {
                     // Re-announce the current lifecycle state to a freshly started core.
                     if self.lifecycle.locked { self.client.send(Control(MessageType.lifecycle, ["event": "screen_locked"])) }
@@ -206,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             orb.apply(state: name, caption: c.string("caption"))
             updateTalkOverKey()
             refreshStatus()
+            refreshGlyph()
         case MessageType.options:
             spaceToInterrupt = c.bool("space_to_interrupt") ?? false
             wakeItem?.state = (c.bool("wake_listening") ?? true) ? .on : .off
@@ -220,7 +223,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             orb.handle("hide")
         case MessageType.orbQueue:
             orb.setQueue((c.data["items"] as? [[String: Any]]) ?? [])
-            statusItem.button?.title = orb.model.queue.isEmpty ? "" : " \(orb.model.queue.count)"
+            statusItem.button?.title = orb.model.queue.isEmpty ? "" : "+\(orb.model.queue.count)"
+            statusItem.button?.font = .monospacedSystemFont(ofSize: 11, weight: .semibold)
         case MessageType.playBegin:
             if let id = c.string("utterance_id"), !lifecycle.suspended { audio.beginUtterance(id) }
             else if let id = c.string("utterance_id") {
@@ -237,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             orb.model.muted = !coreMicEnabled
             muteItem?.state = coreMicEnabled ? .off : .on
             applyMic()
+            refreshGlyph()
         case MessageType.micOpen:
             coreWantsCapture = c.bool("open") ?? false
             applyMic()
@@ -306,10 +311,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildMenu() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.fill", accessibilityDescription: "Jarvis")
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.imagePosition = .imageLeft
+        refreshGlyph()
         let m = NSMenu()
+        let header = NSMenuItem()  // the strip, live, with the status line under it
+        let hv = NSHostingView(rootView: MenuHeader(status: menuStatus))
+        hv.frame = NSRect(x: 0, y: 0, width: 300, height: 64)
+        header.view = hv
+        m.addItem(header)
         statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+        statusMenuItem.isHidden = true  // the header shows this text now
         m.addItem(statusMenuItem)
         m.addItem(.separator())
         muteItem = item("Turn Jarvis off (stop listening)", #selector(toggleMute))
@@ -320,18 +332,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(item("Forget my voice (respond to anyone)", #selector(forgetVoice)))
         m.addItem(item("Brief me now", #selector(briefNow)))
         m.addItem(item("Type to Jarvis…  (⌥⇧Space)", #selector(typeToJarvis)))
-        pinItem = item("Keep orb on screen", #selector(togglePin))
+        pinItem = item("Keep strip on screen", #selector(togglePin))
         pinItem.state = orb.pinned ? .on : .off
         m.addItem(pinItem)
         m.addItem(item("Show conversation", #selector(showConversation)))
         m.addItem(item("Memory…", #selector(openMemory)))
         let moveMenu = NSMenu()
-        for (title, key) in [("Top left", "tl"), ("Top right", "tr"), ("Bottom left", "bl"), ("Bottom right", "br")] {
+        for (title, key) in [("Bottom centre", "bc"), ("Top centre", "tc"), ("Top left", "tl"), ("Top right", "tr"), ("Bottom left", "bl"), ("Bottom right", "br")] {
             let i = item(title, #selector(moveOrb(_:)))
             i.representedObject = key
             moveMenu.addItem(i)
         }
-        let moveItem = NSMenuItem(title: "Move orb", action: nil, keyEquivalent: "")
+        let moveItem = NSMenuItem(title: "Move strip", action: nil, keyEquivalent: "")
         moveItem.submenu = moveMenu
         m.addItem(moveItem)
         m.addItem(item("Stop everything", #selector(stopEverything)))
@@ -366,10 +378,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if lifecycle.suspended { text = "Paused (laptop closed or locked)" }
         statusMenuItem?.title = text
+        menuStatus.text = text
+        menuStatus.state = lastState
+        menuStatus.muted = !coreMicEnabled
+    }
+
+    private let menuStatus = MenuStatus()
+
+    /// The menu bar icon is the strip in miniature: it shows listening, needs-your-OK (amber) and problems (red).
+    private func refreshGlyph() {
+        let s: OrbStateName = supervisorStatus == .failed ? .error : (coreConnected ? lastState : .booting)
+        statusItem?.button?.image = MenuGlyph.image(s, muted: !coreMicEnabled)
+        menuStatus.state = lastState
+        menuStatus.muted = !coreMicEnabled
     }
 
     private func supervisorChanged(_ s: DaemonSupervisor.Status) {
         supervisorStatus = s
+        defer { refreshGlyph() }
         if s == .failed {
             orb.apply(state: "error", caption: "Jarvis keeps crashing. See logs.")
             // The orb is hidden unless something is happening, so also say it where you will see it.
