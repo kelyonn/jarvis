@@ -120,18 +120,18 @@ def complexity_of(text: str, kind: Kind) -> str:
 
 # kind -> (speech length, sampling temperature, base max_tokens)
 _PROFILE: dict[Kind, tuple[str, int, float, int]] = {
-    "chat": ("one or two short sentences", 3, 0.65, 350),
+    "chat": ("one or two short sentences", 2, 0.65, 350),
     "action": ("one short line", 2, 0.2, 300),
-    "lookup": ("one or two sentences", 3, 0.25, 350),
-    "explain": ("two to four spoken sentences", 5, 0.45, 700),
+    "lookup": ("one or two sentences", 2, 0.25, 350),
+    "explain": ("two or three spoken sentences", 3, 0.45, 700),
     "code": ("one or two sentences", 2, 0.2, 1400),
     "math": ("one or two sentences", 2, 0.1, 900),
-    "analysis": ("two or three sentences", 3, 0.45, 900),
+    "analysis": ("two sentences", 2, 0.45, 900),
     "plan": ("one or two sentences", 2, 0.4, 1000),
     "troubleshoot": ("one or two sentences: the cause, then the fix", 2, 0.3, 1400),
     "draft": ("one or two sentences about the draft", 2, 0.6, 900),
-    "summarize": ("two or three sentences, most important first", 4, 0.3, 700),
-    "creative": ("two or three sentences", 4, 0.9, 900),
+    "summarize": ("two or three sentences, most important first", 3, 0.3, 700),
+    "creative": ("two or three sentences", 3, 0.9, 900),
 }
 
 

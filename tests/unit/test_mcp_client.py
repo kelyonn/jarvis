@@ -73,6 +73,7 @@ def test_blocked_tools_always_block():
 
 
 async def test_round_trip_with_a_real_stdio_server(tmp_path, apps_dir):
+    pytest.importorskip("mcp")  # the demo server needs the mcp package; without it the child dies and the client waits
     reg = ToolRegistry()
     mgr = mcp_client.MCPManager()
     await mgr.start(reg, [spec()])
@@ -101,6 +102,7 @@ async def test_a_server_that_cannot_start_is_reported_not_fatal():
 
 
 async def test_mcp_tools_go_through_the_same_gate_and_can_be_switched_off(tmp_path, apps_dir):
+    pytest.importorskip("mcp")
     reg = ToolRegistry()
     mgr = mcp_client.MCPManager()
     await mgr.start(reg, [spec(block={"boom"})])
@@ -117,6 +119,7 @@ async def test_mcp_tools_go_through_the_same_gate_and_can_be_switched_off(tmp_pa
 
 
 async def test_agent_asks_before_running_a_risky_mcp_tool(tmp_path, apps_dir):
+    pytest.importorskip("mcp")
     mgr = mcp_client.MCPManager()
     agent, _llm, ctx = make_agent(tmp_path, apps_dir, [[call("mcp_demo_erase", {"target": "reports"})], "Done, sir."])
     await mgr.start(agent.registry, [spec()])

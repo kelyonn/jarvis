@@ -143,14 +143,24 @@ def _cmd_voice_id(args: argparse.Namespace) -> int:
     """Voice recognition: only your voice is acted on once you have enrolled."""
     import json
 
-    from jarvis_core.voice import speaker_id
+    from jarvis_core.config import load_config
+    from jarvis_core.voice import speaker_id, wespeaker
+
+    def current_file():
+        old_print = speaker_id.voiceprint_file().exists() and not wespeaker.voiceprint_file().exists()
+        use_new = load_config().voice.speaker_model == "wespeaker" and not old_print  # as in runtime: an older voiceprint stays in use
+        return wespeaker.voiceprint_file() if use_new else speaker_id.voiceprint_file()
 
     if args.action == "status":
-        f = speaker_id.voiceprint_file()
+        f = current_file()
         print("enrolled: only your voice is acted on" if f.exists() else "not enrolled (run: jarvisd voice-id enroll)")
         return 0
+    if args.action == "migrate":
+        speaker_id.voiceprint_file().unlink(missing_ok=True)  # the older model's voiceprint; the new model enrols afresh
+        print("Old voiceprint removed. Restart Jarvis, then say \"Hey Jarvis, learn my voice\".")
+        return 0
     if args.action == "forget":
-        speaker_id.voiceprint_file().unlink(missing_ok=True)
+        current_file().unlink(missing_ok=True)
     (paths.run_dir() / "voice_id.json").write_text(json.dumps({"action": args.action}))
     if args.action == "enroll":
         print("Jarvis will now ask you to say six phrases. Make sure it's running and you're where you usually talk.")
@@ -362,7 +372,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=_cmd_spotify_setup)
 
     s = sub.add_parser("voice-id", help="voice recognition: enroll, forget or show whether only your voice is acted on")
-    s.add_argument("action", choices=["enroll", "forget", "status"])
+    s.add_argument("action", choices=["enroll", "forget", "status", "migrate"])
     s.set_defaults(fn=_cmd_voice_id)
 
     s = sub.add_parser("spotify-login", help="sign in to Spotify so Jarvis can play your own playlists")

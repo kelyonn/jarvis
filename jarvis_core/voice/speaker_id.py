@@ -114,8 +114,9 @@ class VoiceEncoder:
 
 
 class SpeakerVerifier:
-    def __init__(self, encoder: VoiceEncoder | None = None) -> None:
+    def __init__(self, encoder: VoiceEncoder | None = None, file: Path | None = None) -> None:
         self.encoder = encoder or VoiceEncoder()
+        self.file = file  # None = the default GE2E voiceprint
         self.voiceprint: np.ndarray | None = None
         self.load()
 
@@ -124,7 +125,7 @@ class SpeakerVerifier:
         return self.voiceprint is not None
 
     def load(self) -> None:
-        f = voiceprint_file()
+        f = self.file or voiceprint_file()
         if f.exists():
             try:
                 vp = np.load(f, allow_pickle=False)
@@ -140,14 +141,14 @@ class SpeakerVerifier:
             raise ValueError("need at least three clear phrases")
         mean = np.mean(embs, axis=0)
         mean = mean / np.linalg.norm(mean)
-        fd = os.open(voiceprint_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        fd = os.open(self.file or voiceprint_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as fh:
             np.save(fh, mean.astype(np.float32))
         self.voiceprint = mean.astype(np.float32)
         return len(embs)
 
     def forget(self) -> None:
-        voiceprint_file().unlink(missing_ok=True)
+        (self.file or voiceprint_file()).unlink(missing_ok=True)
         self.voiceprint = None
 
     def check(self, pcm16: bytes) -> tuple[float | None, np.ndarray | None]:
@@ -168,7 +169,7 @@ class SpeakerVerifier:
         self._adapted = getattr(self, "_adapted", 0) + 1
         if self._adapted % 5 == 0:
             try:
-                fd = os.open(voiceprint_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                fd = os.open(self.file or voiceprint_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, "wb") as fh:
                     np.save(fh, self.voiceprint)
             except OSError:

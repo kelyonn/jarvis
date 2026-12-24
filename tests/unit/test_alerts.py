@@ -327,7 +327,7 @@ async def test_engine_holds_during_call_then_batches(env, store, clock):
     await eng.on_idle()
     assert len(sp.said) == 1
     text, follow_up = sp.said[0]
-    assert text.startswith("Sir, a few things came up while you were busy.") and text.index("Priya") < text.index("say x")
+    assert text.startswith("Sir, while you were busy.") and text.index("Priya") < text.index("say x")
     assert follow_up is True
     assert env.ctx.state["alert_offer"]["item_id"] == "9"
     assert len(eng.queue) == 0
@@ -412,7 +412,7 @@ async def test_engine_pause_and_resume(env, store, clock):
 
 def test_compose_batch_single_and_many(clock):
     assert compose_batch([alert("a")], clock(), held=False) == "say a"
-    assert compose_batch([alert("a"), alert("b")], clock(), held=False) == "Sir, a few things. say a say b"
+    assert compose_batch([alert("a"), alert("b")], clock(), held=False) == "Sir. say a say b"
 
 
 # ---------------------------------------------------------------------------- tools
@@ -452,3 +452,9 @@ def test_screen_sharing_holds_alerts():
     shared["on"] = True
     p._sharing_at = -1e9  # past the cache
     assert p.state() == "sharing" and not p.can_speak()
+
+
+def test_spoken_sentence_caps_are_short():
+    from jarvis_core.brain.modes import plan_turn
+
+    assert plan_turn("hello there").max_sentences <= 2

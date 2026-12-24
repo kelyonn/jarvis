@@ -81,6 +81,9 @@ class ActivationCfg(_Model):
     # only grabs the Space key while Jarvis is talking, so typing is untouched. The voice interruption code below stays; set
     # this to false to use it again.
     space_to_interrupt: bool = True
+    # While Jarvis talks (replies and updates), listen for just "stop" and cut it off, even on speakers. Only a stop phrase is
+    # acted on, so Jarvis's own voice leaking into the mic cannot interrupt it. Works with space_to_interrupt on.
+    voice_stop: bool = True
     barge_in: bool = True  # talking over Jarvis stops it: on headphones always, on speakers only with a voiceprint (see below)
     # Off by default: on speakers there is no echo cancellation, and a voiceprint alone does not stop Jarvis hearing itself
     # (it interrupted its own replies). Use "Hey Jarvis", the Stop button or Option+Space to interrupt on speakers.
@@ -90,6 +93,7 @@ class ActivationCfg(_Model):
     # "aec: removing N dB of echo", and enable it if N stays above aec_min_erle_db.
     aec: bool = False
     aec_min_erle_db: float = 12.0  # barge-in on speakers is only trusted once this much echo is being removed
+    post_speech_deaf_ms: int = 500  # after Jarvis finishes speaking, ignore the mic this long (its own voice is still in the room)
     end_silence_ms: int = 600
     # You stopped right after "open the" or "set a timer for": wait this much longer for the rest instead of acting on half a sentence.
     extend_unfinished: bool = True
@@ -116,6 +120,15 @@ class VoiceCfg(_Model):
     # When the recogniser is this unsure of what it heard (Whisper's average log-probability, usually -0.2 to -0.6 when it
     # is confident), Jarvis asks "did you say ...?" before acting. 0 turns this off.
     low_confidence_logprob: float = -1.25
+    # "wespeaker" (default, a newer model) or "ge2e" (resemblyzer). A voiceprint belongs to one model, so if you enrolled
+    # with ge2e before, Jarvis keeps using ge2e until you run `jarvisd voice-id migrate` and enroll again. WeSpeaker scores
+    # lower, so it has its own thresholds below instead of the ones above.
+    speaker_model: str = "wespeaker"
+    wespeaker_threshold: float = 0.30
+    wespeaker_wake_threshold: float = 0.25
+    wespeaker_barge_threshold: float = 0.25
+    wespeaker_grace_threshold: float = 0.25
+    speaker_adapt_min: float = 0.75  # only a match this clear refines the voiceprint (wespeaker: 0.45)
     speaker_adapt: bool = True  # every clear match nudges the voiceprint toward how you sound through this mic
     humanize: bool = True  # clause-level pacing, pauses and speed variation
     edge_voice: str = "en-GB-RyanNeural"  # used when tts = "edge" (online; alt: en-GB-ThomasNeural)
@@ -211,6 +224,7 @@ class NewsCfg(_Model):
 
 class AlertsCfg(_Model):
     poll_seconds: int = 120
+    min_gap_minutes: int = 5  # at most one spoken update this often, unless you ask (orb tap)
     meeting_lead_minutes: int = 10
     market_index_move_pct: float = 1.5
     crypto_move_pct: float = 5.0
@@ -219,7 +233,7 @@ class AlertsCfg(_Model):
     battery_low_pct: int = 15
     breaking_news_min_sources: int = 3
     cooldown_minutes: dict[str, int] = Field(
-        default_factory=lambda: {"market": 60, "rain": 180, "news": 30, "battery": 30}
+        default_factory=lambda: {"market": 120, "rain": 180, "news": 90, "battery": 60}
     )
 
 

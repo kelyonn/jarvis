@@ -131,6 +131,7 @@ class Daemon:
         self._last_capture_audio = b""
         self._utt_trigger = ""
         self._barge_block_until = 0.0
+        self._stop_busy = False
         self.last_speaker_score: float | None = None
         self._followup_until = 0.0
         self._noise_floor = 0.0
@@ -492,6 +493,8 @@ class Daemon:
         a = self.cfg.activation
         if self._voice_barge_ok() and (st in (State.SPEAKING, State.ANNOUNCING) or (st == State.THINKING and self.cu_active)):
             return True
+        if self._voice_stop_ok() and st in (State.SPEAKING, State.ANNOUNCING):
+            return True
         if self._clock() < self._siri_until:  # Siri has the mic
             return False
         if self._wake_listening and not self._wake_blocked:
@@ -503,6 +506,25 @@ class Daemon:
             if a.wake_interrupt and not a.space_to_interrupt and self.wake:
                 return True
         return False
+
+    def _voice_stop_ok(self) -> bool:
+        a = self.cfg.activation
+        return a.voice_stop and a.space_to_interrupt and not self._muted
+
+    async def _stop_check(self) -> None:
+        """Speech heard while Jarvis talks: stop only if it is you saying stop. Anything else (its own leaked voice, the TV) is ignored."""
+        try:
+            audio = self.preroll.tail(1200)
+            if not await self._is_owner(audio, barge=True):
+                return
+            text = strip_wake_phrase(await self._transcribe(audio)) or ""
+            if is_stop_phrase(text) and self.sm.state in (State.SPEAKING, State.ANNOUNCING):
+                log.info("stopped by voice: %r", text)
+                await self.cancel_everything()
+        except Exception:
+            log.exception("voice stop check failed")
+        finally:
+            self._stop_busy = False
 
     def _voice_barge_ok(self) -> bool:
         a = self.cfg.activation
@@ -800,6 +822,14 @@ class Daemon:
                 and self.wake.process(frame)
             ):
                 await self._wake_interrupt()
+            elif self._voice_stop_ok() and not self._voice_barge_ok() and st in (State.SPEAKING, State.ANNOUNCING):
+                for p in self._barge_vad.feed(frame):
+                    if self.barge.feed(p) and self._clock() >= self._barge_block_until and not self._stop_busy:
+                        self.barge.reset()
+                        self._stop_busy = True
+                        self._barge_block_until = self._clock() + 1.5
+                        self._spawn(self._stop_check())
+                        break
             elif self._voice_barge_ok() and (st in (State.SPEAKING, State.ANNOUNCING) or self.cu_active):
                 for p in self._barge_vad.feed(frame):
                     if self.barge.feed(p) and self._clock() >= self._barge_block_until:
@@ -838,7 +868,10 @@ class Daemon:
         self._endpointer = Endpointer(params)
         self._deaf_frames = 0
         if followup:
-            self._deaf_frames = 25  # 0.5 s of audio: the tail of Jarvis's own voice (and Bluetooth lag) is still in the air
+            # The tail of Jarvis's own voice (room reverb, Bluetooth lag) is still in the air, and the last seconds of the
+            # reply are still in the pre-roll buffer: neither may become the start of your next request.
+            self._deaf_frames = max(0, int(a.post_speech_deaf_ms / 20))
+            self.preroll.clear()
         self._utt = bytearray(b"" if followup else self.preroll.tail(preroll_ms))
         self._followup = followup
         self._utt_trigger = trigger
@@ -983,7 +1016,7 @@ class Daemon:
         log.info("speaker check: %.2f (%s, need %.2f)", sim, "you" if ok else "not you", threshold)
         if ok:
             self._last_owner_at = self._clock()
-            if v.speaker_adapt and emb is not None and not barge and sim >= 0.75:
+            if v.speaker_adapt and emb is not None and not barge and sim >= v.speaker_adapt_min:
                 verifier.adapt(emb)  # type: ignore[union-attr]
         return ok
 
@@ -1604,7 +1637,7 @@ class Daemon:
             me = asyncio.current_task()
             if me is not None and getattr(me, "cancelling", lambda: 0)():
                 raise  # the caller itself is being cancelled
-            return False  # the user interrupted the announcement: it is over
+            return True  # you stopped it: it is over and must not be queued or said again
         except Exception:
             log.exception("announcement failed")
             spoken = ""

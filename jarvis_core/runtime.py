@@ -63,9 +63,21 @@ async def build_runtime(cfg: Config, *, standalone: bool, ipc_file: str | None) 
                     vad_factory=build_vad, hooks=hooks)
     if cfg.voice.speaker_verify:
         try:
+            from jarvis_core.voice import speaker_id, wespeaker
             from jarvis_core.voice.speaker_id import SpeakerVerifier
 
-            daemon.verifier = SpeakerVerifier()
+            old_print = speaker_id.voiceprint_file().exists() and not wespeaker.voiceprint_file().exists()
+            if old_print and cfg.voice.speaker_model == "wespeaker":
+                log.info("voice recognition: your voiceprint is from the older model; run `jarvisd voice-id migrate` to switch")
+            if cfg.voice.speaker_model == "wespeaker" and not old_print:
+
+                v = cfg.voice
+                v.speaker_threshold, v.speaker_wake_threshold = v.wespeaker_threshold, v.wespeaker_wake_threshold
+                v.speaker_barge_threshold, v.speaker_grace_threshold = v.wespeaker_barge_threshold, v.wespeaker_grace_threshold
+                v.speaker_adapt_min = min(v.speaker_adapt_min, 0.45)
+                daemon.verifier = SpeakerVerifier(wespeaker.WeSpeakerEncoder(), wespeaker.voiceprint_file())
+            else:
+                daemon.verifier = SpeakerVerifier()
             log.info("voice recognition: %s", "enrolled" if daemon.verifier.enrolled else "ready (not enrolled yet)")
         except Exception as e:  # noqa: BLE001
             log.info("voice recognition unavailable: %s", e)

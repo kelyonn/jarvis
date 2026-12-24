@@ -215,6 +215,12 @@ async def _close_tab(ctx: ToolContext, a: dict[str, Any]) -> str:
     b = await active_browser(ctx, a.get("browser"))
     needle = (a.get("match") or "").strip()
     out = await (ctx.osa(_CLOSE_TAB_SAFARI, needle) if b == "Safari" else ctx.osa(chromium_script(_CLOSE_TAB_CHROMIUM, b), needle))
+    if not out and needle:
+        from jarvis_core.skills.browser import fuzzy_tab_title
+
+        near = await fuzzy_tab_title(ctx, b, needle, min_score=82, margin=8)  # stricter than focusing: this one closes a tab
+        if near:
+            out = await (ctx.osa(_CLOSE_TAB_SAFARI, near) if b == "Safari" else ctx.osa(chromium_script(_CLOSE_TAB_CHROMIUM, b), near))
     if not out:
         raise SkillError(f"I couldn't find a tab matching {needle}, sir.")
     return f"Closed {out}."

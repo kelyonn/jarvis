@@ -122,6 +122,28 @@ def _split(out: str) -> list[tuple[str, str, str]]:
     return rows
 
 
+async def fuzzy_tab_title(ctx: ToolContext, browser: str, needle: str, *, min_score: float = 75, margin: float = 6) -> str | None:
+    """The one open tab whose title or site is clearly closest to what was said ("hecarvis" -> "Jarvis - GitHub"), or None.
+
+    Speech recognition rarely returns a tab's exact words, so an exact substring match alone fails on most spoken requests.
+    A tab is only picked when it beats the runner-up by ``margin``, so an unclear request asks instead of guessing."""
+    from rapidfuzz import fuzz
+
+    out = await (ctx.osa(_LIST_SAFARI) if browser == "Safari" else ctx.osa(chromium_script(_LIST_CHROMIUM, browser)))
+    scored: list[tuple[float, str]] = []
+    for _, title, url in _split(out):
+        host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+        best = max(fuzz.partial_ratio(needle.lower(), title.lower()), fuzz.partial_ratio(needle.lower(), host.lower()),
+                   fuzz.WRatio(needle.lower(), title.lower()))
+        scored.append((best, title))
+    scored.sort(reverse=True)
+    if not scored or scored[0][0] < min_score:
+        return None
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < margin and scored[0][1] != scored[1][1]:
+        return None
+    return scored[0][1]
+
+
 async def _tabs(ctx: ToolContext, a: dict[str, Any]) -> str:
     b = await active_browser(ctx, a.get("browser"))
     out = await (ctx.osa(_LIST_SAFARI) if b == "Safari" else ctx.osa(chromium_script(_LIST_CHROMIUM, b)))
@@ -141,6 +163,10 @@ async def _current(ctx: ToolContext, a: dict[str, Any]) -> str:
 async def _focus_tab(ctx: ToolContext, a: dict[str, Any]) -> str:
     b = await active_browser(ctx, a.get("browser"))
     out = await (ctx.osa(_FOCUS_SAFARI, a["match"]) if b == "Safari" else ctx.osa(chromium_script(_FOCUS_CHROMIUM, b), a["match"]))
+    if not out:
+        near = await fuzzy_tab_title(ctx, b, a["match"])
+        if near:
+            out = await (ctx.osa(_FOCUS_SAFARI, near) if b == "Safari" else ctx.osa(chromium_script(_FOCUS_CHROMIUM, b), near))
     if not out:
         raise SkillError(f"I couldn't find a tab matching {a['match']}, sir.")
     return f"Switched to {out}."

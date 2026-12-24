@@ -181,10 +181,13 @@ class MCPManager:
             await asyncio.gather(*waits, return_exceptions=True)
 
     async def _run(self, spec: ServerSpec, registry: ToolRegistry, ready: asyncio.Future[None]) -> None:
-        from mcp import ClientSession, StdioServerParameters
-        from mcp.client.stdio import stdio_client
-
         try:
+            from mcp import (  # inside the try: a missing package must not leave start() waiting
+                ClientSession,
+                StdioServerParameters,
+            )
+            from mcp.client.stdio import stdio_client
+
             params = StdioServerParameters(command=spec.command, args=spec.args, env=spec.env or None)
             async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
                 await asyncio.wait_for(session.initialize(), START_TIMEOUT_S)

@@ -390,7 +390,6 @@ class OllamaLLM(NIMLLM):
         super().__init__(local, "ollama")
 
 
-
 class FasterWhisperSTT:
     """Speech-to-text fallback on ``faster-whisper`` (CPU), used when mlx-whisper is unavailable."""
 
