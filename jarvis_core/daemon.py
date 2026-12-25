@@ -132,6 +132,7 @@ class Daemon:
         self._utt_trigger = ""
         self._barge_block_until = 0.0
         self._stop_busy = False
+        self._stop_recheck_s = 0.5
         self.last_speaker_score: float | None = None
         self._followup_until = 0.0
         self._noise_floor = 0.0
@@ -514,13 +515,20 @@ class Daemon:
     async def _stop_check(self) -> None:
         """Speech heard while Jarvis talks: stop only if it is you saying stop. Anything else (its own leaked voice, the TV) is ignored."""
         try:
-            audio = self.preroll.tail(1200)
-            if not await self._is_owner(audio, barge=True):
-                return
-            text = strip_wake_phrase(await self._transcribe(audio)) or ""
-            if is_stop_phrase(text) and self.sm.state in (State.SPEAKING, State.ANNOUNCING):
-                log.info("stopped by voice: %r", text)
-                await self.cancel_everything()
+            # Speech is noticed while you are still saying the word, so the first look can hold only half of "stop".
+            # Look again a moment later, when the word is complete, before deciding it was something else.
+            for wait_s in (0.0, self._stop_recheck_s):
+                await asyncio.sleep(wait_s)
+                if self.sm.state not in (State.SPEAKING, State.ANNOUNCING):
+                    return
+                audio = self.preroll.tail(1200)
+                if not await self._is_owner(audio, barge=True):
+                    continue
+                text = strip_wake_phrase(await self._transcribe(audio)) or ""
+                if is_stop_phrase(text) and self.sm.state in (State.SPEAKING, State.ANNOUNCING):
+                    log.info("stopped by voice: %r", text)
+                    await self.cancel_everything()
+                    return
         except Exception:
             log.exception("voice stop check failed")
         finally:

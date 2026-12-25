@@ -33,6 +33,7 @@ buttons that open a link, copy text or say a follow-up for you. Buttons go throu
 "Show all my to-do lists" gives every list with how many are open. "What do I have to do today", "what's overdue", "show my
 groceries to-dos" and "show more to-dos" open the to-dos themselves, soonest first. Anything due today or overdue is also in
 your briefing. To-dos come from Todoist and reminders from Apple Reminders, so ask for whichever you mean.
+A brief only includes Apple Reminders when the Reminders app is already open, so it never opens the app by itself.
 
 Connect it once with `jarvisd todoist-setup`. It asks for the API token from Todoist (Settings, Integrations, Developer),
 checks it and keeps it in the Keychain; `jarvisd todoist-setup --remove` forgets it. It works on Todoist's free plan.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fakes import FakeSTT, FakeTTS, FakeWake
 
 from jarvis_core.assistant import Assistant
@@ -33,16 +35,35 @@ async def test_stop_while_announcing_cuts_it_off():
     assert d.sm.state == State.IDLE
 
 
+async def test_stop_is_still_caught_when_the_first_look_only_had_half_the_word():
+    d = make("st")
+    d.stt.texts = ["st", "stop"]
+    d._stop_recheck_s = 0.01
+    await d._stop_check()
+    assert d.sm.state == State.IDLE and d.stt.calls == 2
+
+
+async def test_second_look_does_nothing_once_jarvis_has_finished_talking():
+    d = make("st")
+    d.stt.texts = ["st", "stop"]
+    d._stop_recheck_s = 0.05
+    task = asyncio.create_task(d._stop_check())
+    await asyncio.sleep(0.02)
+    d.sm.go(State.IDLE)
+    await task
+    assert d.stt.calls == 1 and not d._stop_busy
+
+
 async def test_other_speech_while_announcing_is_ignored():
     d = make("what a lovely day")
+    d.stt.texts = ["what a lovely day"] * 2
+    d._stop_recheck_s = 0.01
     await d._stop_check()
     assert d.sm.state == State.ANNOUNCING
     assert not d._stop_busy
 
 
 async def test_an_announcement_you_stopped_is_not_requeued():
-    import asyncio
-
     d = make("stop")
     d.sm.go(State.IDLE)
     gate = asyncio.Event()

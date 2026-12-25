@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -227,13 +227,33 @@ class BriefingService:
         mode: str,
         day: date,
         slot: str,
+        covered: Sequence[str] = (),
     ) -> bool:
-        """Collect, compose and speak. Marks the slot delivered only if the announcement actually played."""
+        """Collect, compose and speak. ``covered`` slots are done too, since this brief says what they would have.
+
+        The slot is recorded as soon as there is something to say, not at the end: quitting Jarvis halfway through a brief
+        used to leave it unrecorded, so the whole brief started again on every launch."""
         data = await self.build(mode)
-        ok = await announce(self.stream(data), earcon="chime", follow_up=True)
-        if ok:
+        recorded = False
+
+        def record() -> None:
+            nonlocal recorded
+            if recorded:
+                return
+            recorded = True
             self._remember(data)
             self.store.mark_delivered(day, slot, data.mode)
+            for s in covered:
+                self.store.mark_delivered(day, s, "covered")
+
+        async def spoken() -> AsyncIterator[str]:
+            async for chunk in self.stream(data):
+                record()
+                yield chunk
+
+        ok = await announce(spoken(), earcon="chime", follow_up=True)
+        if ok:
+            record()
         return bool(ok)
 
     # --------------------------------------------------------------- quick answers

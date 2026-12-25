@@ -1,11 +1,15 @@
-"""Reminders due today or overdue (Apple Reminders via AppleScript)."""
+"""Reminders due today or overdue (Apple Reminders via AppleScript).
+
+Only read when the Reminders app is already open: asking it anything would launch it, and a brief must not open apps."""
 
 from __future__ import annotations
 
 from jarvis_core.briefing.env import Env
 from jarvis_core.errors import SkillError
 
-_SCRIPT = """set res to ""
+_NOT_OPEN = "jarvis:reminders-not-open"
+_SCRIPT = f"""if application "Reminders" is not running then return "{_NOT_OPEN}"
+set res to ""
 set cutoff to (current date) + 1 * days
 set cutoff's hours to 0
 set cutoff's minutes to 0
@@ -25,6 +29,8 @@ async def collect(env: Env) -> list[str]:
     if env.ctx is None:
         raise SkillError("no system access")
     out = await env.ctx.osa(_SCRIPT, timeout=30)
+    if out.strip() == _NOT_OPEN:
+        raise SkillError("the Reminders app isn't open")  # leaves the section out, rather than saying nothing is due
     return [ln.strip() for ln in out.splitlines() if ln.strip()][:10]
 
 

@@ -118,11 +118,7 @@ class BriefingScheduler:
             log.info("delivering %s briefing (slot %s)", mode, slot)
             if self._on_start:
                 await self._on_start()  # show the orb now: collection below can take several seconds
-            ok = await self.service.deliver(self._announce, mode=mode, day=self._day(now), slot=slot)
-            if ok:
-                for s in covered:
-                    self.store.mark_delivered(self._day(now), s, "covered")
-            return ok
+            return await self.service.deliver(self._announce, mode=mode, day=self._day(now), slot=slot, covered=covered)
         except Exception:
             log.exception("briefing delivery failed")
             return False

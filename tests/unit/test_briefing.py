@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -364,9 +365,10 @@ class Spy:
         self.ok = ok
 
     async def __call__(self, stream, **kw):
-        text = "".join([c async for c in stream])
-        self.calls.append(text)
-        return self.ok
+        if not self.ok:  # like Daemon.announce: when Jarvis is busy it says no before reading a word
+            return False
+        self.calls.append("".join([c async for c in stream]))
+        return True
 
 
 def make_sched(env, store, clock, free=True, gate=True, spy=None, llm=None):
@@ -510,3 +512,52 @@ def test_welcome_lines_follow_the_day_from_nine_to_three():
     assert welcome_line(cfg, at(10), first_of_day=True, rng=rng).startswith("Good morning, sir. Welcome back")
     assert welcome_line(cfg, at(7), first_of_day=True, rng=rng).startswith("You're up early, sir.")
     assert "back" in welcome_line(cfg, at(1), first_of_day=False, rng=rng)
+
+
+async def test_quitting_halfway_through_a_brief_does_not_start_it_again_next_launch(env, store, patched):
+    t = [at(14, 30)]
+    heard = []
+
+    async def cut_off(stream, **kw):
+        async for chunk in stream:
+            heard.append(chunk)
+            raise asyncio.CancelledError  # Jarvis quits after the first words
+
+    s, _ = make_sched(env, store, lambda: t[0], spy=cut_off)
+    with pytest.raises(asyncio.CancelledError):
+        await s.tick()
+    assert heard
+    again, spy = make_sched(env, store, lambda: t[0])  # the next launch, same day
+    await again.on_ready()
+    again.stop()
+    assert spy.calls == []  # neither the full brief nor the 13:00 one it covered
+
+
+# ------------------------------------------------------------------------ reminders
+
+
+class FakeOsa:
+    def __init__(self, out):
+        self.out, self.scripts = out, []
+
+    async def osa(self, script, *args, timeout=15.0):
+        self.scripts.append(script)
+        return self.out
+
+
+async def test_reminders_app_is_never_launched_by_a_brief(env, store):
+    from jarvis_core.briefing.collectors import reminders
+
+    env.ctx = FakeOsa("jarvis:reminders-not-open")
+    env.cfg.briefing.sections = ["reminders"]
+    env.cfg.safety.disabled_capabilities = ["todos"]
+    data = await BriefingService(env.cfg, env, None).build("full")
+    script = env.ctx.scripts[0]
+    assert script.startswith('if application "Reminders" is not running then return')
+    assert script.index("is not running") < script.index('tell application "Reminders"')
+    assert not data.sections["reminders"].ok
+    spoken = await composer.compose_text(None, env.cfg, data)
+    assert "reminder" not in spoken.lower()  # not "no reminders due": it did not look
+
+    env.ctx = FakeOsa("Call the bank\nPay rent")
+    assert await reminders.collect(env) == ["Call the bank", "Pay rent"]
