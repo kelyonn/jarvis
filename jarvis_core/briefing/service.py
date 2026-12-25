@@ -9,7 +9,6 @@ from datetime import date, datetime
 from typing import Any
 
 from jarvis_core import cards
-from jarvis_core.adapters import todoist
 from jarvis_core.briefing import composer
 from jarvis_core.briefing.collectors import calendar as cal_c
 from jarvis_core.briefing.collectors import comms as comms_c
@@ -61,7 +60,7 @@ class BriefingService:
         if key == "reminders":
             return rem_c.collect(env)
         if key == "todos":
-            return todo_c.collect(env) if todoist.client(env.services).connected() else None
+            return todo_c.collect(env)
         if key == "tomorrow":
             from jarvis_core.briefing.collectors import tomorrow as tm_c
 
@@ -142,10 +141,9 @@ class BriefingService:
                     del data.sections[key]
         return data
 
-    @staticmethod
-    def _todo_key(t: todo_c.DueTodo, now: datetime) -> str:
-        """Mentioned once a day, and again if it becomes overdue."""
-        return _hash(f"{t.id}:{now.date()}:{t.overdue}")
+    def _todo_key(self, t: todo_c.DueTodo, now: datetime) -> str:
+        """Mentioned once a briefing day, and again if it becomes overdue."""
+        return _hash(f"{t.id}:{briefing_day(now, self.cfg.briefing.day_rollover_hour)}:{t.overdue}")
 
     def _remember(self, data: BriefingData) -> None:
         """Persist what was just reported so the next delta only covers changes."""
@@ -165,7 +163,7 @@ class BriefingService:
             items: list[MailItem] = data.get(key) or []
             self.store.mark_seen("mail", [_hash(i.id) for i in items])
         todos = data.get("todos") or []
-        self.store.mark_seen("todo", [self._todo_key(t, data.generated_at) for t in todos])
+        self.store.mark_seen("todo", [self._todo_key(t, data.generated_at) for t in todos[: todo_c.NAMED]])
         self.store.snapshot_put(SNAPSHOT, snap)
 
     def last_brief_at(self) -> datetime | None:

@@ -273,17 +273,18 @@ def check_google_workspace(cfg: Config) -> Check | None:
     return Check("Google Calendar & Drive", WARN, f"{missing} not granted yet", "jarvisd google --reauth   (approve Calendar and Drive in the browser)")
 
 
-async def check_todoist() -> Check | None:
+async def check_todoist(cfg: Config) -> Check | None:
     from datetime import datetime
 
-    from jarvis_core.adapters.todoist import Todoist
+    from jarvis_core.adapters.todoist import NotConnected, Todoist
     from jarvis_core.errors import SkillError
 
-    todoist = Todoist()
-    if not todoist.connected():
+    if "todos" in cfg.safety.disabled_capabilities:
         return None
     try:
-        snap = await todoist.snapshot(datetime.now().astimezone())
+        snap = await Todoist().snapshot(datetime.now().astimezone())
+    except NotConnected:
+        return None
     except SkillError as e:
         return Check("Todoist", WARN, str(e), "jarvisd todoist-setup")
     return Check("Todoist", OK, f"{len(snap.lists)} lists, {len(snap.todos)} open to-dos (read only)")
@@ -473,7 +474,7 @@ async def collect_checks(*, llm: Any | None = None, network: bool = True) -> lis
     gw = check_google_workspace(cfg)
     if gw:
         checks.append(gw)
-    td = await check_todoist() if network else None
+    td = await check_todoist(cfg) if network else None
     if td:
         checks.append(td)
     checks.extend(check_data_files())

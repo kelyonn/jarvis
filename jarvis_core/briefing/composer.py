@@ -34,7 +34,9 @@ CRITICAL = {"weather", "markets", "calendar"}  # worth an apology if they fail i
 def sections(cfg: Config) -> list[str]:
     """The sections to cover, in order. To-dos sit with your reminders, so a config.toml written before Todoist needs no edit."""
     keys = list(cfg.briefing.sections)
-    if "todos" not in keys and "reminders" in keys and "todos" not in cfg.safety.disabled_capabilities:
+    if "todos" in cfg.safety.disabled_capabilities:
+        return [k for k in keys if k != "todos"]
+    if "todos" not in keys and "reminders" in keys:
         keys.insert(keys.index("reminders"), "todos")
     return keys
 

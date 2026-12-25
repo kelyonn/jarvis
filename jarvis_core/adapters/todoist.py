@@ -130,9 +130,6 @@ class Todoist:
         self._http = http
         self._cached: tuple[float, str, Snapshot] | None = None
 
-    def connected(self) -> bool:
-        return bool(self._token())
-
     async def snapshot(self, now: datetime) -> Snapshot:
         """Every open to-do and the lists they are in."""
         token = await asyncio.to_thread(self._token)

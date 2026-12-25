@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import getpass
 import json
+import os
 import sys
 
 from jarvis_core import __version__, paths
@@ -76,6 +77,8 @@ def _cmd_todoist_setup(args: argparse.Namespace) -> int:
 
     if args.remove:
         print("Todoist key removed" if secrets.delete_secret(todoist.SECRET) else "there was no Todoist key to remove")
+        if os.environ.get(todoist.SECRET):
+            print(f"{todoist.SECRET} is also set in your environment, so Todoist stays connected until you unset it", file=sys.stderr)
         return 0
     print(f"1. Open {todoist.KEY_PAGE}")
     print("2. Click the Developer tab, then Copy API token.")

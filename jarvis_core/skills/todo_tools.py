@@ -28,6 +28,8 @@ def find_list(snap: Snapshot, wanted: str) -> TodoList:
     names = {p.id: _key(p.name) for p in snap.lists}
     for test in (lambda n: n == want, lambda n: bool(want) and n.startswith(want)):
         hits = [p for p in snap.lists if test(names[p.id])]
+        if len(hits) > 1:
+            raise SkillError(f"You have {len(hits)} lists like that, sir: {', '.join(p.name for p in hits[:6])}. Which one?")
         if hits:
             return hits[0]
     hit = process.extractOne(want, names, scorer=fuzz.ratio, score_cutoff=75) if want else None
@@ -84,10 +86,11 @@ def pick(todos: list[Todo], when: str, now: datetime) -> list[Todo]:
 # ---- cards --------------------------------------------------------------------------------------------------------------
 
 
-def items_card(todos: list[Todo], snap: Snapshot, heading: str, one_list: bool, start: int, now: datetime) -> dict[str, Any]:
+def items_card(todos: list[Todo], snap: Snapshot, heading: str, one_list: bool, seen: int, now: datetime) -> dict[str, Any]:
+    """The next to-dos, when ``seen`` of them have been on a card already."""
     parents = {t.id: t.title for t in snap.todos}
     rows = []
-    for t in todos[start:start + cards.MAX_ITEMS]:
+    for t in todos[: cards.MAX_ITEMS]:
         under = [] if one_list else [snap.name_of(t.list_id)]
         if t.parent_id in parents:
             under.append(f"part of {parents[t.parent_id]}")
@@ -95,9 +98,8 @@ def items_card(todos: list[Todo], snap: Snapshot, heading: str, one_list: bool, 
             under.append(f"P{5 - t.priority}")
         rows.append({"title": t.title, "subtitle": " · ".join(u for u in under if u), "trailing": due_label(t, now),
                      "unread": t.overdue(now)})
-    end = start + len(rows)
-    left = len(todos) - end
-    note = f"{start + 1} to {end} of {len(todos)}" if len(todos) > len(rows) else ""
+    left = len(todos) - len(rows)
+    note = f"{seen + 1} to {seen + len(rows)} of {seen + len(todos)}" if left or seen else ""
     acts = [cards.say(f"Show {min(left, cards.MAX_ITEMS)} more", "show more to-dos", True)] if left > 0 else []
     return {"kind": "list", "icon": "checklist", "kicker": f"Todoist · {heading}", "items": rows, "footnote": note,
             "actions": [*acts, cards.say("All lists", "show all my to-do lists")]}
@@ -119,7 +121,8 @@ def lists_card(snap: Snapshot, now: datetime) -> dict[str, Any]:
     items = [{"title": p.name, "subtitle": f"Next: {mine[0].title}" if mine else "Nothing open", "trailing": str(len(mine)),
               "unread": any(t.overdue(now) for t in mine)} for p, mine in shown]
     acts = [cards.say("Due today", "show my to-dos for today", True)] if due or late else []
-    fullest = sorted((r for r in shown if r[1] and _key(r[0].name)), key=lambda r: -len(r[1]))
+    keys = [_key(p.name) for p in snap.lists]
+    fullest = sorted((r for r in shown if r[1] and _key(r[0].name) and keys.count(_key(r[0].name)) == 1), key=lambda r: -len(r[1]))
     acts += [cards.say(p.name, f"show my {_key(p.name)} to-dos") for p, _ in fullest[: cards.MAX_ACTIONS - len(acts)]]
     hidden = len(rows) - len(shown)
     return {"kind": "list", "icon": "checklist", "kicker": "Todoist · all lists", "big": str(len(snap.todos)),
@@ -138,10 +141,12 @@ async def _todo_lists(ctx: ToolContext, a: dict[str, Any]) -> str:
     snap, now = await _snapshot(ctx), ctx.clock()
     cards.post(ctx, lists_card(snap, now))
     if not snap.todos:
-        return "Nothing open in Todoist, sir."
+        return f"Nothing open in any of your {len(snap.lists)} to-do lists, sir."
     parts = [f"{p.name} has {n}" for p in snap.lists if (n := sum(t.list_id == p.id for t in snap.todos))]
     late = len(pick(snap.todos, "overdue", now))
     tail = f" {late} {'is' if late == 1 else 'are'} overdue." if late else ""
+    empty = len(snap.lists) - len(parts)
+    tail += f" {empty} more {'list is' if empty == 1 else 'lists are'} empty." if empty else ""
     return f"{count(len(snap.todos))} open: {', '.join(parts)}.{tail}"
 
 
@@ -167,31 +172,33 @@ async def _todo_items(ctx: ToolContext, a: dict[str, Any]) -> str:
         if when == "overdue":
             return f"Nothing overdue{where}{about}, sir."
         return f"No open to-dos{where}{about}{span}, sir."
-    ctx.state[_PAGE] = {"args": {k: a[k] for k in ("list", "when", "search") if a.get(k)}, "next": cards.MAX_ITEMS}
+    ctx.state[_PAGE] = {"args": {k: a[k] for k in ("list", "when", "search") if a.get(k)},
+                        "shown": {t.id for t in todos[: cards.MAX_ITEMS]}}
     cards.post(ctx, items_card(todos, snap, _heading(chosen.name if chosen else "", when, words), chosen is not None, 0, now))
-    return _say(todos, 0, now, f"{count(len(todos))}{where}{about}{span}")
+    return _say(todos, now, f"{count(len(todos))}{where}{about}{span}")
 
 
 async def _todo_more(ctx: ToolContext, a: dict[str, Any]) -> str:
     page = ctx.state.get(_PAGE)
     if not page:
         raise SkillError("There aren't any more to-dos to show, sir. Ask for a list first.")
-    args, start = page["args"], page["next"]
+    args, shown = page["args"], page["shown"]
     snap, now = await _snapshot(ctx), ctx.clock()
     chosen = find_list(snap, args["list"]) if args.get("list") else None
     when, words = args.get("when", "any"), args.get("search", "")
     todos = [t for t in pick(snap.todos, when, now) if (chosen is None or t.list_id == chosen.id) and _key(words) in _key(t.title)]
-    if start >= len(todos):
+    todos = [t for t in todos if t.id not in shown]  # by id, so ticking one off meanwhile neither skips nor repeats any
+    if not todos:
         ctx.state.pop(_PAGE, None)
         return "That's all of them, sir."
-    page["next"] = start + cards.MAX_ITEMS
-    cards.post(ctx, items_card(todos, snap, _heading(chosen.name if chosen else "", when, words), chosen is not None, start, now))
-    return _say(todos, start, now, "Next")
+    cards.post(ctx, items_card(todos, snap, _heading(chosen.name if chosen else "", when, words), chosen is not None, len(shown), now))
+    shown.update(t.id for t in todos[: cards.MAX_ITEMS])
+    return _say(todos, now, "Next")
 
 
-def _say(todos: list[Todo], start: int, now: datetime, opening: str) -> str:
-    said = todos[start:start + SPOKEN]
-    rest = len(todos) - start - len(said)
+def _say(todos: list[Todo], now: datetime, opening: str) -> str:
+    said = todos[:SPOKEN]
+    rest = len(todos) - len(said)
     return f"{opening}: " + "; ".join(spoken(t, now) for t in said) + (f"; and {rest} more." if rest else ".")
 
 
