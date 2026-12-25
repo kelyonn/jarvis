@@ -23,6 +23,8 @@ _KEYWORDS: dict[str, str] = {
     "connectivity": r"wi-?fi|bluetooth|airpods|headphones|headset|connect to|disconnect",
     "notes": r"\bnotes?\b|jot|write (?:this )?down",
     "reminders": r"remind|reminder|to-?do|checklist|tell me to\b|ping me|don'?t let me forget",
+    "todos": r"\bto-?dos?\b|\bto do(?:s\b| lists?\b)|todoist|\b(?:my|open|pending|overdue) tasks?\b|\btask lists?\b|checklist|\boverdue\b|"
+             r"\bdue (?:today|tomorrow|this week)\b|(?:have|need|got) to do (?:today|tomorrow|this week)",
     "timers": r"timer|alarm|countdown|stopwatch|wake me",
     "browser": r"\btabs?\b|browser|chrome|safari|webpage|website|web page|search for",
     "clipboard": r"clipboard|copied|\bpaste|\bcopy\b",

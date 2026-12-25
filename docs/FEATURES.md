@@ -28,6 +28,19 @@ buttons that open a link, copy text or say a follow-up for you. Buttons go throu
 
 **Reading email.** `read_email` gets the whole message, not the short inbox preview, and `open_email` opens it in Gmail.
 
+## To-dos from Todoist
+
+"Show all my to-do lists" gives every list with how many are open. "What do I have to do today", "what's overdue", "show my
+groceries to-dos" and "show more to-dos" open the to-dos themselves, soonest first. Anything due today or overdue is also in
+your briefing. To-dos come from Todoist and reminders from Apple Reminders, so ask for whichever you mean.
+
+Connect it once with `jarvisd todoist-setup`. It asks for the API token from Todoist (Settings, Integrations, Developer),
+checks it and keeps it in the Keychain; `jarvisd todoist-setup --remove` forgets it. It works on Todoist's free plan.
+
+Jarvis only reads: it cannot add, change or complete a to-do. The simple questions above are answered without the language
+model. For anything freer, and in the briefing, the to-dos involved go to the model like your calendar and mail do. To
+switch it all off, add `todos` to `safety.disabled_capabilities`.
+
 ## Control
 
 **Any app, through accessibility.** `ui_look` reads the front app's controls as a short list, and `ui_do` presses a

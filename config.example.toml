@@ -57,7 +57,7 @@ target_minutes = 0.6             # a normal full brief, spoken
 max_minutes = 1.0                # hard ceiling
 urgent_max_minutes = 1.4         # only when something urgent deserves it
 include_linkedin = false
-sections = ["greeting","weather","calendar","email","messages","markets","news_tech","reminders"]
+sections = ["greeting","weather","calendar","email","messages","markets","news_tech","todos","reminders"]
 
 [markets]
 indices = ["^NSEI","^BSESN","^GSPC","^IXIC"]

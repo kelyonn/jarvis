@@ -15,6 +15,7 @@ from jarvis_core.briefing.collectors import comms as comms_c
 from jarvis_core.briefing.collectors import markets as mk_c
 from jarvis_core.briefing.collectors import news as news_c
 from jarvis_core.briefing.collectors import reminders as rem_c
+from jarvis_core.briefing.collectors import todos as todo_c
 from jarvis_core.briefing.collectors import weather as wx_c
 from jarvis_core.briefing.env import Env, gather_limited
 from jarvis_core.briefing.models import BriefingData, MailItem, SectionResult
@@ -58,6 +59,8 @@ class BriefingService:
             return news_c.collect(env, key.removeprefix("news_"))
         if key == "reminders":
             return rem_c.collect(env)
+        if key == "todos":
+            return todo_c.collect(env)
         if key == "tomorrow":
             from jarvis_core.briefing.collectors import tomorrow as tm_c
 
@@ -66,7 +69,7 @@ class BriefingService:
 
     async def collect(self, mode: str = "full", since: datetime | None = None, sections: list[str] | None = None) -> BriefingData:
         now = self.env.now()
-        keys = [k for k in (sections or self.cfg.briefing.sections) if k != "greeting"]
+        keys = [k for k in (sections or composer.sections(self.cfg)) if k != "greeting"]
         if sections is None and now.hour >= self.cfg.briefing.evening_hour:
             keys.append("tomorrow")  # the evening update also looks ahead
         coros = {}
@@ -129,10 +132,18 @@ class BriefingService:
                 res.data = [e for e in res.data if e.start >= data.generated_at][:4]
                 if not res.data:
                     del data.sections[key]
+            elif key == "todos":
+                res.data = [t for t in res.data if not self.store.seen("todo", self._todo_key(t, data.generated_at))]
+                if not res.data:
+                    del data.sections[key]
             elif key == "reminders":
                 if not res.data:
                     del data.sections[key]
         return data
+
+    def _todo_key(self, t: todo_c.DueTodo, now: datetime) -> str:
+        """Mentioned once a briefing day, and again if it becomes overdue."""
+        return _hash(f"{t.id}:{briefing_day(now, self.cfg.briefing.day_rollover_hour)}:{t.overdue}")
 
     def _remember(self, data: BriefingData) -> None:
         """Persist what was just reported so the next delta only covers changes."""
@@ -151,6 +162,8 @@ class BriefingService:
         for key in ("email", "messages"):
             items: list[MailItem] = data.get(key) or []
             self.store.mark_seen("mail", [_hash(i.id) for i in items])
+        todos = data.get("todos") or []
+        self.store.mark_seen("todo", [self._todo_key(t, data.generated_at) for t in todos[: todo_c.NAMED]])
         self.store.snapshot_put(SNAPSHOT, snap)
 
     def last_brief_at(self) -> datetime | None:

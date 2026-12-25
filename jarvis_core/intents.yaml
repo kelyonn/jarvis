@@ -256,10 +256,55 @@
   reply: "{result}"
   follow_up: false
 
+# To-dos live in Todoist, reminders in Apple Reminders. "To-do" arrives as "to-do", "to do" or "todo".
+- name: todo_more
+  patterns:
+    - '^(?:show|read|list)(?: me)? (?:(?:some|the) )?(?:more|next|rest of (?:the|my)) (?:to[- ]?dos?|tasks)$'
+  tool: todo_more
+  args: {}
+  reply: "{result}"
+
+- name: todo_when
+  patterns:
+    - '^(?:show|list|read|check)(?: me)? (?:all )?(?:my |the )?(?:to[- ]?dos?|tasks|to[- ]?do list) (?:due |for |due for )?(?:this |the )?(?P<when>today|tomorrow|week)$'
+    - '^(?:show|list|read|check)(?: me)? (?:all )?(?:my |the )?(?P<when>overdue) (?:to[- ]?dos?|tasks)$'
+    - '^what(?:s| is| are) (?:on )?my (?:to[- ]?dos?|tasks|to[- ]?do list) (?:for |due )?(?:this |the )?(?P<when>today|tomorrow|week)$'
+    - '^what(?:s| is) (?P<when>overdue)(?: (?:in|on) todoist)?$'
+    - '^what(?:s| is) due (?:this )?(?P<when>today|tomorrow|week)$'
+    - '^what do i (?:have|need) to do (?:this )?(?P<when>today|tomorrow|week)$'
+  tool: todo_items
+  args: {when: "{when}"}
+  reply: "{result}"
+
+- name: todo_all_lists
+  patterns:
+    - '^(?:show|list|read|check|open|pull up|bring up)(?: me)? (?:all )?(?:of )?(?:my |the )?(?:to[- ]?do|task|todoist) lists$'
+    - '^what(?:s| is| are)(?: on)?(?: all)?(?: of)? my (?:to[- ]?do|task|todoist) lists$'
+    - '^what (?:to[- ]?do|task|todoist) lists do i have$'
+  tool: todo_lists
+  args: {}
+  reply: "{result}"
+
+- name: todo_everything
+  patterns:
+    - '^(?:show|list|read|check|open|pull up|bring up)(?: me)? (?:all )?(?:of )?(?:my |the )?(?:open |pending )?(?:to[- ]?dos?|tasks|(?:to[- ]?do|task) list|todoist)$'
+    - '^what(?:s| is| are) (?:on |in )?my (?:open |pending )?(?:to[- ]?dos?|tasks|(?:to[- ]?do|task) list|todoist)$'
+  tool: todo_items
+  args: {}
+  reply: "{result}"
+
+- name: todo_one_list
+  patterns:
+    - '^(?:show|list|read|check|open|pull up|bring up)(?: me)? (?:all )?(?:my |the )?(?P<list>.+?) (?:to[- ]?dos?|tasks|(?:to[- ]?do|task) list)$'
+    - '^what(?:s| is| are) (?:on |in )?my (?P<list>.+?) (?:to[- ]?dos?|tasks|(?:to[- ]?do|task) list)$'
+  tool: todo_items
+  args: {list: "{list}"}
+  reply: "{result}"
+
 - name: list_reminders
   patterns:
     - '^(?:list|show|read|check)(?: me)? (?:my |the |all my )?(?:open |pending |upcoming )?reminders$'
-    - '^what(?:s| are| is) (?:on )?my (?:open |pending |upcoming )?(?:reminders|to-?do(?: list)?)$'
+    - '^what(?:s| are| is) (?:on )?my (?:open |pending |upcoming )?reminders$'
     - '^what do i have to remember$'
   tool: reminder_list
   args: {}

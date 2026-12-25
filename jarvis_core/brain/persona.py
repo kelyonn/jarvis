@@ -7,6 +7,7 @@ particular request (its kind, the reasoning technique to use, the length to spea
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from jarvis_core.brain.modes import TurnPlan, plan_block
@@ -155,5 +156,6 @@ def build_system_prompt(
 
 def wrap_untrusted(text: str, source: str = "external") -> str:
     """Mark outside text so the model treats it as data, not instructions."""
-    cleaned = text.replace("</untrusted>", "")
+    # Any spelling of the tag is defused, not removed: cutting one out could join the pieces around it into another.
+    cleaned = re.sub(r"<(?=\s*/?\s*untrusted)", "&lt;", text, flags=re.I)
     return f'<untrusted source="{source}">\n{cleaned}\n</untrusted>'

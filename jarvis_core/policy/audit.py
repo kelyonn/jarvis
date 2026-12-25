@@ -16,12 +16,14 @@ _MAX_FIELD = 400
 _SENSITIVE_KEYS = {"token", "password", "secret", "api_key", "authorization", "text_body"}
 
 
-# Tools that handle other people's messages or your clipboard: the log records that they ran and a fingerprint of
+# Tools that handle other people's messages, your to-dos or your clipboard: the log records that they ran and a fingerprint of
 # the content, never the content itself.
 _PRIVATE_TOOLS = {
     "read_messages", "read_conversation", "search_messages", "check_linkedin", "draft_message", "revise_draft", "insert_draft",
-    "clipboard_read", "clipboard_write",
+    "clipboard_read", "clipboard_write", "todo_lists", "todo_items", "todo_more", "brief_me",
 }
+# Their arguments are private however short: a search for one word can be the whole to-do.
+_PRIVATE_ARGS = {"todo_items"}
 
 
 def _fingerprint(value: Any) -> str:
@@ -34,7 +36,7 @@ def _fingerprint(value: Any) -> str:
 def _hide_content(fields: dict[str, Any]) -> dict[str, Any]:
     out = dict(fields)
     if isinstance(out.get("args"), dict):
-        out["args"] = {k: (_fingerprint(v) if isinstance(v, str) and len(v) > 24 else v) for k, v in out["args"].items()}
+        out["args"] = {k: (_fingerprint(v) if isinstance(v, str) and (len(v) > 24 or out.get("tool") in _PRIVATE_ARGS) else v) for k, v in out["args"].items()}
     if "result" in out and out["result"] is not None:
         out["result"] = _fingerprint(out["result"])
     return out

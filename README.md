@@ -24,8 +24,8 @@
   <tr>
     <td><sub>PLATFORM</sub><br><b>macOS 14+, Apple Silicon</b></td>
     <td><sub>PROCESSES</sub><br><b>Swift shell + Python daemon</b></td>
-    <td><sub>TOOLS</sub><br><b>124</b></td>
-    <td><sub>TESTS</sub><br><b>933 Python · 28 Swift</b></td>
+    <td><sub>TOOLS</sub><br><b>144</b></td>
+    <td><sub>TESTS</sub><br><b>1014 Python · 34 Swift</b></td>
     <td><sub>SENDS MESSAGES</sub><br><b>Never</b></td>
   </tr>
 </table>
@@ -63,7 +63,7 @@ Jarvis is two processes talking over a local WebSocket. The Swift half owns ever
 ```mermaid
 flowchart LR
     mic(["Shell<br/>microphone"]) --> wake["wake word"] --> vad["voice<br/>activity"] --> stt["Whisper<br/>on device"] --> router{"pattern<br/>router"}
-    router -- "known" --> tools["124 tools"]
+    router -- "known" --> tools["144 tools"]
     router -- "anything else" --> agent["agent<br/>NVIDIA NIM"] --> tools
     tools --> tts["Kokoro<br/>by sentence"] --> spk(["Shell<br/>speaker"])
 ```
@@ -93,13 +93,13 @@ Talk however suits the moment: "Hey Jarvis", <kbd>Option</kbd>+<kbd>Space</kbd> 
     </td>
     <td width="50%" valign="top">
       <b>Keep time</b><br>
-      <sub>Timers and alarms that survive sleep and restarts. Anything 90 seconds or longer also becomes a Reminders alarm, so it rings on your phone. Reminders, notes, Calendar and Google Calendar.</sub>
+      <sub>Timers and alarms that survive sleep and restarts. Anything 90 seconds or longer also becomes a Reminders alarm, so it rings on your phone. Reminders, notes, Calendar, Google Calendar, and your Todoist to-dos.</sub>
     </td>
   </tr>
   <tr>
     <td valign="top">
       <b>Brief you</b><br>
-      <sub>A spoken morning brief on first unlock: calendar, weather, your markets, news, unread messages. Ask "brief me" any time for only what changed.</sub>
+      <sub>A spoken morning brief on first unlock: calendar, weather, your markets, news, unread messages, to-dos due. Ask "brief me" any time for only what changed.</sub>
     </td>
     <td valign="top">
       <b>Interrupt you, carefully</b><br>
@@ -142,6 +142,7 @@ Talk however suits the moment: "Hey Jarvis", <kbd>Option</kbd>+<kbd>Space</kbd> 
 | `jarvisd shortcuts list\|install` | The Shortcuts Jarvis builds |
 | `jarvisd vip add "Mom"` | VIP contacts |
 | `jarvisd memory` · `jarvisd forget --person Rahul` | What it remembers |
+| `jarvisd todoist-setup` | Connect Todoist (read only) |
 | `jarvisd routines list` | Apps, layout and Focus in one command |
 | `jarvisd config edit` | `~/.jarvis/config.toml`, hot-reloaded |
 | `jarvisd voice-id enroll\|forget\|status` | Voice recognition |
@@ -192,8 +193,8 @@ The full ledger is in [`docs/STATUS.md`](docs/STATUS.md).
 
 ```bash
 uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e ".[dev,voice]"
-.venv/bin/python -m pytest          # 933 tests
-cd JarvisShell && swift test        # 19 tests
+.venv/bin/python -m pytest          # 1014 tests
+cd JarvisShell && swift test        # 34 tests
 ./scripts/build_shell.sh
 ```
 
@@ -202,7 +203,7 @@ JarvisShell/        Swift menu-bar app: audio, orb, hotkeys, IPC, accessibility
 jarvis_core/
   router.py         fast pattern routing, intents.yaml
   brain/            agent loop, reasoning modes, persona
-  skills/           the 124 tools
+  skills/           the 144 tools
   voice/            wake word, VAD, STT, TTS, speaker ID
   briefing/ alerts/ comms/ memory/ vision/ policy/ ipc/
 ```
