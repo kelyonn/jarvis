@@ -259,7 +259,6 @@ struct OrbView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Sig.ground.opacity(0.93)))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Sig.edge, lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 18, y: 6)
         )
         // Fully transparent pixels let clicks fall through to the window below. This all-but-invisible margin keeps the
         // rounded corners and the band just outside the edges clickable, so the card can be grabbed there to resize it.

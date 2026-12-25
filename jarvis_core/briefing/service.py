@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import date, datetime
 from typing import Any
 
@@ -227,13 +227,38 @@ class BriefingService:
         mode: str,
         day: date,
         slot: str,
+        covered: Sequence[str] = (),
     ) -> bool:
-        """Collect, compose and speak. Marks the slot delivered only if the announcement actually played."""
+        """Collect, compose and speak. ``covered`` slots are done too, since this brief says what they would have.
+
+        The slot is recorded as soon as there is something to say: quitting Jarvis halfway through a brief used to leave
+        it unrecorded, so the whole brief started again on every launch. What the brief said is only remembered once it is
+        over, so after a quit the next update still covers the news you did not hear."""
         data = await self.build(mode)
-        ok = await announce(self.stream(data), earcon="chime", follow_up=True)
-        if ok:
-            self._remember(data)
+        recorded = False
+
+        def record() -> None:
+            nonlocal recorded
+            if recorded:
+                return
+            for s in covered:
+                if not self.store.delivered(day, s):
+                    self.store.mark_delivered(day, s, "covered")
             self.store.mark_delivered(day, slot, data.mode)
+            recorded = True
+
+        async def spoken() -> AsyncIterator[str]:
+            async for chunk in self.stream(data):
+                try:
+                    record()
+                except Exception:
+                    log.exception("could not record the brief yet")  # keep talking: it is tried again at the end
+                yield chunk
+
+        ok = await announce(spoken(), earcon="chime", follow_up=True)
+        if ok:
+            record()
+            self._remember(data)
         return bool(ok)
 
     # --------------------------------------------------------------- quick answers

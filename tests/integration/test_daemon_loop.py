@@ -880,6 +880,10 @@ async def test_a_timer_that_ends_mid_conversation_is_said_as_soon_as_there_is_a_
                 break
             await asyncio.sleep(0.05)
         assert any("tea timer" in t for t in rig.tts.spoken)  # ... and then it keeps its word
+        for _ in range(100):  # it is crossed off when the sentence has finished playing, a moment after it starts
+            if not d._outbox:
+                break
+            await asyncio.sleep(0.05)
         assert d._outbox == []
     finally:
         await rig.stop()
