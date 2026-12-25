@@ -512,26 +512,37 @@ class Daemon:
         a = self.cfg.activation
         return a.voice_stop and a.space_to_interrupt and not self._muted
 
+    async def _clip_after(self, wait_s: float) -> bytes:
+        await asyncio.sleep(wait_s)
+        return self.preroll.tail(1200)
+
     async def _stop_check(self) -> None:
         """Speech heard while Jarvis talks: stop only if it is you saying stop. Anything else (its own leaked voice, the TV) is ignored."""
+        speech = (self._turn_task, self._announce_task)  # what it is saying now: a late "stop" must not cut off the next thing
+
+        def still_talking() -> bool:
+            return self.sm.state in (State.SPEAKING, State.ANNOUNCING) and speech == (self._turn_task, self._announce_task)
+
+        # Speech is noticed while you are still saying the word, so the first clip can hold only half of "stop". The second
+        # is cut a moment later, when the word is complete, and on time even if checking the first one is slow.
+        first = self.preroll.tail(1200)
+        second = asyncio.create_task(self._clip_after(self._stop_recheck_s), name="stop-recheck")
         try:
-            # Speech is noticed while you are still saying the word, so the first look can hold only half of "stop".
-            # Look again a moment later, when the word is complete, before deciding it was something else.
-            for wait_s in (0.0, self._stop_recheck_s):
-                await asyncio.sleep(wait_s)
-                if self.sm.state not in (State.SPEAKING, State.ANNOUNCING):
+            for look in range(2):
+                audio = await second if look else first
+                if not still_talking():
                     return
-                audio = self.preroll.tail(1200)
                 if not await self._is_owner(audio, barge=True):
                     continue
                 text = strip_wake_phrase(await self._transcribe(audio)) or ""
-                if is_stop_phrase(text) and self.sm.state in (State.SPEAKING, State.ANNOUNCING):
+                if is_stop_phrase(text) and still_talking():
                     log.info("stopped by voice: %r", text)
                     await self.cancel_everything()
                     return
         except Exception:
             log.exception("voice stop check failed")
         finally:
+            second.cancel()
             self._stop_busy = False
 
     def _voice_barge_ok(self) -> bool:

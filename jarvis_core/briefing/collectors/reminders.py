@@ -7,9 +7,9 @@ from __future__ import annotations
 from jarvis_core.briefing.env import Env
 from jarvis_core.errors import SkillError
 
-_NOT_OPEN = "jarvis:reminders-not-open"
-_SCRIPT = f"""if application "Reminders" is not running then return "{_NOT_OPEN}"
-set res to ""
+# The first line says whether the app was open; the reminders follow, one per line.
+_SCRIPT = """if application "Reminders" is not running then return "closed"
+set res to "open" & linefeed
 set cutoff to (current date) + 1 * days
 set cutoff's hours to 0
 set cutoff's minutes to 0
@@ -29,9 +29,10 @@ async def collect(env: Env) -> list[str]:
     if env.ctx is None:
         raise SkillError("no system access")
     out = await env.ctx.osa(_SCRIPT, timeout=30)
-    if out.strip() == _NOT_OPEN:
+    state, _, rest = out.strip().partition("\n")
+    if state.strip() != "open":
         raise SkillError("the Reminders app isn't open")  # leaves the section out, rather than saying nothing is due
-    return [ln.strip() for ln in out.splitlines() if ln.strip()][:10]
+    return [ln.strip() for ln in rest.splitlines() if ln.strip()][:10]
 
 
 def describe(items: list[str]) -> str:

@@ -531,6 +531,24 @@ async def test_quitting_halfway_through_a_brief_does_not_start_it_again_next_lau
     await again.on_ready()
     again.stop()
     assert spy.calls == []  # neither the full brief nor the 13:00 one it covered
+    assert store.snapshot_get("last_brief") is None  # but nothing counts as heard, so the next update still covers it
+
+
+async def test_a_brief_keeps_talking_when_it_cannot_be_recorded_yet(env, store, patched, monkeypatch):
+    t = [at(14, 30)]
+    s, spy = make_sched(env, store, lambda: t[0])
+    real, fails = store.mark_delivered, [True]
+
+    def flaky(*a, **kw):
+        if fails:
+            fails.pop()
+            raise OSError("disk busy")
+        real(*a, **kw)
+
+    monkeypatch.setattr(store, "mark_delivered", flaky)
+    assert await s.tick() and spy.calls
+    day = briefing_day(t[0], 4)
+    assert store.delivered(day, FIRST_OPEN) and store.delivered(day, "13:00")
 
 
 # ------------------------------------------------------------------------ reminders
@@ -548,7 +566,7 @@ class FakeOsa:
 async def test_reminders_app_is_never_launched_by_a_brief(env, store):
     from jarvis_core.briefing.collectors import reminders
 
-    env.ctx = FakeOsa("jarvis:reminders-not-open")
+    env.ctx = FakeOsa("closed")
     env.cfg.briefing.sections = ["reminders"]
     env.cfg.safety.disabled_capabilities = ["todos"]
     data = await BriefingService(env.cfg, env, None).build("full")
@@ -559,5 +577,7 @@ async def test_reminders_app_is_never_launched_by_a_brief(env, store):
     spoken = await composer.compose_text(None, env.cfg, data)
     assert "reminder" not in spoken.lower()  # not "no reminders due": it did not look
 
-    env.ctx = FakeOsa("Call the bank\nPay rent")
-    assert await reminders.collect(env) == ["Call the bank", "Pay rent"]
+    env.ctx = FakeOsa("open\nclosed\nPay rent\n")
+    assert await reminders.collect(env) == ["closed", "Pay rent"]  # a reminder's name is never taken for the app's state
+    env.ctx = FakeOsa("open\n")
+    assert await reminders.collect(env) == []
