@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from jarvis_core.comms import axutil
 from jarvis_core.errors import SkillError
 from jarvis_core.policy.action_filter import ActionFilter
-from jarvis_core.skills.base import ToolContext
+from jarvis_core.skills.base import PASTE_HOLD_S, ToolContext
 from jarvis_core.skills.browser import CHROMIUM, chromium_script
 from jarvis_core.vision.screen import PrivateApp, ScreenVision, is_private_app
 
@@ -214,6 +214,8 @@ class CodeEditor:
         if how is None:
             how = await self._paste_write(app, code)
         self.ctx.audit.write("editor_replaced", app=app, method=how, chars=len(code))
+        if how == "paste, unchecked":
+            return "I pasted it, but couldn't check that it landed. Have a look; Cmd+Z undoes it."
         return "Done. Cmd+Z undoes it."
 
     # -- helpers ---------------------------------------------------------------------------------
@@ -286,6 +288,7 @@ class CodeEditor:
         verdict = self.filter.check_key(key, mods, app=app, focused_role="AXTextArea")
         if not verdict:
             raise SkillError(verdict.reason)
+        await self.ctx.require_front(app)
         await self.ctx.shell_request("input.key", {"key": key, "modifiers": mods})
         await asyncio.sleep(self.settle)
 
@@ -318,9 +321,14 @@ class CodeEditor:
                 raise SkillError("I couldn't use the clipboard.")
             await self._key("a", ["cmd"], app)
             await self._key("v", ["cmd"], app)
-            await asyncio.sleep(self.settle)
+            await asyncio.sleep(PASTE_HOLD_S)
         finally:
             await self.ctx.run(["pbcopy"], input=old.out if old.ok else "")
+        got = await self._clipboard_read(app)
+        if got is None:
+            return "paste, unchecked"
+        if "".join(got.code.split()) != "".join(code.split()):  # editors may re-indent what is pasted
+            raise SkillError("The editor doesn't show the code I pasted, so that edit went wrong. Press Cmd+Z to get your code back.")
         return "paste"
 
     async def _ask_vision(self, system: str, max_tokens: int, shot=None) -> str:

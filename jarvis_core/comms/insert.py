@@ -21,7 +21,7 @@ from jarvis_core.comms.gmail import GmailClient
 from jarvis_core.comms.linkedin import BROWSER, MESSAGING_URL
 from jarvis_core.errors import SkillError
 from jarvis_core.policy.action_filter import ActionFilter
-from jarvis_core.skills.base import ToolContext
+from jarvis_core.skills.base import PASTE_HOLD_S, ToolContext
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +74,7 @@ class Inserter:
                 await self._open_app("WhatsApp")
                 await asyncio.sleep(self.settle)
                 await self._key("f", ["cmd"], "WhatsApp")
+                await self.ctx.require_front("WhatsApp")
                 await self.ctx.shell_request("input.type", {"text": ch.name})
                 await asyncio.sleep(self.settle)
                 row = axutil.find_row(await self._tree("WhatsApp"), ch.name)
@@ -98,6 +99,7 @@ class Inserter:
         verdict = self.filter.check_key(key, modifiers, app=app, focused_role=focused_role)
         if not verdict:
             raise SkillError(verdict.reason)
+        await self.ctx.require_front(app)
         await self.ctx.shell_request("input.key", {"key": key, "modifiers": modifiers})
 
     async def _tree(self, app: str) -> axutil.Node | None:
@@ -115,7 +117,7 @@ class Inserter:
                     await self.ctx.shell_request("input.click", {"x": x + w / 2, "y": y + h / 2, "label": axutil.label(compose)})
                     await asyncio.sleep(0.2)
             await self._key("v", ["cmd"], app, focused_role="AXTextArea")
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(PASTE_HOLD_S)
         finally:
             await self.ctx.run(["pbcopy"], input=old.out if old.ok else "")
 
@@ -155,6 +157,7 @@ class Inserter:
         await self._open_app("WhatsApp")
         await asyncio.sleep(self.settle)
         await self._key("f", ["cmd"], "WhatsApp")
+        await self.ctx.require_front("WhatsApp")
         await self.ctx.shell_request("input.type", {"text": ch.name})
         await asyncio.sleep(self.settle)
         row = axutil.find_row(await self._tree("WhatsApp"), ch.name)

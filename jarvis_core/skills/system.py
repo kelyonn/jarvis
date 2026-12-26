@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import shutil
+import sys
 import time
 from datetime import datetime
 from typing import Any
@@ -32,7 +33,22 @@ from jarvis_core.voice.text_norm import spoken_time
 # ---- display ----------------------------------------------------------------
 
 
+# The built-in display through macOS itself: the ``brightness`` command fails on recent Macs, and still exits 0.
+_DISPLAY = """import ctypes, sys
+ds = ctypes.CDLL("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices")
+cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+screen, now = ctypes.c_uint32(cg.CGMainDisplayID()), ctypes.c_float()
+if len(sys.argv) > 1 and ds.DisplayServicesSetBrightness(screen, ctypes.c_float(float(sys.argv[1]))):
+    sys.exit(1)
+if ds.DisplayServicesGetBrightness(screen, ctypes.byref(now)):
+    sys.exit(1)
+print(now.value)"""
+
+
 async def _get_brightness(ctx: ToolContext) -> float | None:
+    res = await ctx.run([sys.executable, "-c", _DISPLAY])
+    if res.ok and re.fullmatch(r"[0-9.]+", res.out.strip()):
+        return float(res.out)
     res = await ctx.run(["brightness", "-l"])
     if res.ok:
         m = re.search(r"brightness\s+([0-9.]+)", res.out)
@@ -43,8 +59,10 @@ async def _get_brightness(ctx: ToolContext) -> float | None:
 
 async def _set_brightness(ctx: ToolContext, a: dict[str, Any]) -> str:
     pct = max(0, min(100, int(a["level"])))
-    res = await ctx.run(["brightness", f"{pct / 100:.2f}"])
-    if res.ok:
+    res = await ctx.run([sys.executable, "-c", _DISPLAY, f"{pct / 100:.2f}"])
+    if not res.ok:
+        res = await ctx.run(["brightness", f"{pct / 100:.2f}"])
+    if res.ok and "failed" not in f"{res.out}{res.err}":
         return f"Brightness at {pct} percent."
     # Fallback: brightness keys (16 steps across the range).
     cur = 0.5

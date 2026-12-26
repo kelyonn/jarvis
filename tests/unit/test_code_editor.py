@@ -28,12 +28,14 @@ class Shell:
     def __init__(self, app="Google Chrome", tree=None):
         self.app, self.tree = app, tree or EDITOR_TREE
         self.requests: list[tuple[str, dict]] = []
-        self.on_copy = None
+        self.on_copy = self.on_paste = None
 
     async def request(self, op, args, timeout=10.0):
         self.requests.append((op, dict(args)))
         if op == "input.key" and args.get("key") == "c" and self.on_copy:
             self.on_copy()
+        if op == "input.key" and args.get("key") == "v" and self.on_paste:
+            self.on_paste()
         if op == "ax.frontmost":
             return {"app": self.app, "window": "LeetCode"}
         if op == "ax.tree":
@@ -54,6 +56,7 @@ class Clipboard:
         self.clip = "user's clipboard"
         self.scripts: list[str] = []
         shell.on_copy = lambda: setattr(self, "clip", self.editor)
+        shell.on_paste = lambda: setattr(self, "editor", self.clip)
 
     async def __call__(self, argv, **kw):
         if argv[0] == "pbpaste":
@@ -113,7 +116,7 @@ async def test_falls_back_to_clipboard_when_page_scripting_is_off():
 
     fixed = BUGGY.replace("-=", "+=")
     await ed.replace(fixed)
-    assert shell.keys()[-2:] == ["cmd+a", "cmd+v"]
+    assert shell.keys()[-5:] == ["cmd+a", "cmd+v", "cmd+a", "cmd+c", "right"]  # pasted, then read back
     assert all(k not in ("return", "enter", "cmd+return") for k in shell.keys())
     assert runner.clip == "user's clipboard"
 
@@ -191,3 +194,31 @@ async def test_accessibility_text_is_the_last_resort_before_vision():
     assert got.source == "accessibility" and got.code == BUGGY
     with pytest.raises(SkillError, match="whole corrected code"):
         await ed.replace(find="depth -= 1", replace="x")
+
+
+async def test_no_keystroke_reaches_an_app_the_user_switched_to(tmp_path):
+    from jarvis_core.comms.insert import Inserter
+    from jarvis_core.config import Config
+    from jarvis_core.errors import SkillError
+    from jarvis_core.skills.base import ToolContext
+
+    shell = Shell(app="Terminal")
+    ctx = ToolContext(cfg=Config(), frontend=shell)
+    for typist, app in ((CodeEditor(ctx), "Google Chrome"), (Inserter(ctx), "WhatsApp")):
+        with pytest.raises(SkillError, match="switched to Terminal"):
+            await typist._key("v", ["cmd"], app)
+    assert shell.keys() == []
+    shell.app = "\u200eWhatsApp"  # how macOS spells it
+    await Inserter(ctx)._key("v", ["cmd"], "WhatsApp")
+    await ctx.require_front("\u200eWhatsApp")
+    assert shell.keys() == ["cmd+v"]
+
+
+async def test_a_paste_that_did_not_land_is_never_called_done():
+    shell = Shell()
+    runner = Clipboard(shell)
+    shell.on_paste = lambda: setattr(runner, "editor", "whatever was on the clipboard before")
+    _, ed = ctx_for(shell, runner)
+    with pytest.raises(SkillError, match="Cmd\\+Z"):
+        await ed.replace("print('new code')")
+    assert runner.clip == "user's clipboard"

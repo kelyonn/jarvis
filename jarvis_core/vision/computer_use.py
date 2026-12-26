@@ -300,6 +300,7 @@ class ComputerUse:
             verdict = self.filter.check_type(text)
             if not verdict:
                 raise _Blocked(verdict.reason)
+            await self.ctx.require_front(obs.app)
             await self.ctx.shell_request("input.type", {"text": text[:500]})
             return f"typed {len(text)} characters"
         if kind == "key":
@@ -308,6 +309,7 @@ class ComputerUse:
             verdict = self.filter.check_key(key, mods, app=obs.app)
             if not verdict:
                 raise _Blocked(verdict.reason)
+            await self.ctx.require_front(obs.app)
             await self.ctx.shell_request("input.key", {"key": key, "modifiers": mods})
             return f"pressed {'+'.join([*mods, key])}"
         if kind == "scroll":

@@ -152,8 +152,15 @@ class ToolContext:
                 raise PermissionMissing("screen", "I need Screen Recording permission for that, sir.") from e
             raise SkillError(msg) from e
 
+    async def require_front(self, app: str) -> None:
+        """Keystrokes go to whatever is in front. Check right before sending any: the user may have switched apps meanwhile."""
+        front = str((await self.shell_request("ax.frontmost", timeout=5)).get("app") or "").strip("\u200e ")
+        if app and front and front != app.strip("\u200e "):
+            raise SkillError(f"You switched to {front}, so I stopped before typing anything there, sir.")
+
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[Any]]
+PASTE_HOLD_S = 1.0  # apps read the clipboard a moment after Cmd+V; putting the user's text back sooner pastes that instead
 Classifier = Callable[[ToolContext, dict[str, Any]], Decision]
 
 

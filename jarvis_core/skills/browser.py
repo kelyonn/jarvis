@@ -100,6 +100,8 @@ def chromium_script(template: str, app: str) -> str:
     script, so the name is put in here, after checking it is a plain app name (it is never taken from spoken text unchecked)."""
     if not _SAFE_APP.match(app):
         raise SkillError("I can't script that browser, sir.")
+    if app == "Dia":  # its tabs have no settable index, but it has a focus command
+        template = template.replace("set active tab index of w to i\nset index of w to 1", "focus t")
     return template.replace("APPNAME", app)
 
 
