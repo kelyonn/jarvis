@@ -1,8 +1,40 @@
 from __future__ import annotations
 
+import asyncio
+import subprocess
 from pathlib import Path
 
 import pytest
+
+# Programs that act on the real Mac. A test that reaches one opened Calendar and Weather on screen; it must use a FakeRunner.
+_REAL_MAC = {"open", "osascript", "shortcuts", "pkill", "killall", "pmset", "networksetup", "say", "screencapture"}
+
+
+@pytest.fixture(autouse=True)
+def no_real_mac(monkeypatch):
+    """Refuse to run anything that would touch this Mac, and fail the test even if the code under test hid the error."""
+    hits: list[str] = []
+
+    def check(argv) -> None:
+        argv = [str(a) for a in (argv if isinstance(argv, (list, tuple)) else [argv])]
+        if argv and Path(argv[0]).name in _REAL_MAC:
+            hits.append(" ".join(argv)[:160])
+            raise FileNotFoundError(f"tests may not run {argv[0]}")
+
+    real_exec, real_init = asyncio.create_subprocess_exec, subprocess.Popen.__init__
+
+    async def guarded_exec(*argv, **kw):
+        check(argv)
+        return await real_exec(*argv, **kw)
+
+    def guarded_init(self, args, *a, **kw):
+        check(args)
+        real_init(self, args, *a, **kw)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", guarded_exec)
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_init)
+    yield
+    assert not hits, f"this test tried to control the real Mac: {hits}"
 
 
 @pytest.fixture(autouse=True)

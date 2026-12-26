@@ -13,6 +13,7 @@ import time
 from typing import TYPE_CHECKING
 
 from jarvis_core import paths
+from jarvis_core.voice import speaker_id, wespeaker
 
 if TYPE_CHECKING:  # pragma: no cover
     from jarvis_core.daemon import Daemon
@@ -85,10 +86,18 @@ async def step(daemon: Daemon, audio: bytes, text: str) -> str:
         return f"Good. Next: {s.phrase}"
     verifier = daemon.verifier
     samples, daemon._enroll = s.samples, None
+    build = daemon.better_verifier  # set while the voiceprint in use belongs to the older model
     try:
+        if build is not None:
+            verifier = await asyncio.to_thread(build)
         used = await asyncio.to_thread(verifier.enroll, samples)  # type: ignore[union-attr]
-    except ValueError:
+    except Exception:  # noqa: BLE001 - bad audio, or the newer model missing or broken: the old voiceprint must keep working
+        log.warning("voice enrolment failed", exc_info=True)
         return "I couldn't use those recordings, sir. Say learn my voice to try again."
+    if build is not None:
+        daemon.verifier, daemon.better_verifier = verifier, None
+        wespeaker.use_thresholds(daemon.cfg.voice)
+        speaker_id.voiceprint_file().unlink(missing_ok=True)  # replaced: it must not come back if you later say "forget my voice"
     log.info("voiceprint saved from %d phrases", used)
     return ("That's it, sir. I've learned your voice. From now on I'll only act on you. "
             "If I ever miss you, press Option Space, or say forget my voice.")

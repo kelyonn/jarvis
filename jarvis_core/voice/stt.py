@@ -27,7 +27,8 @@ MAX_PROMPT_TERMS = 40  # Whisper reads at most ~224 tokens of prompt
 def build_prompt(extra_terms: list[str] | None = None) -> str:
     """The vocabulary hint Whisper gets. It starts with the word list, not a phrase: on near-silence Whisper tends to
     repeat its prompt back, and a prompt that opens with "Hey Jarvis." produced fake wake words out of noise."""
-    terms = ["Jarvis", "WhatsApp", "iMessage", "Gmail", "LinkedIn", "Spotify", "Nifty", "Sensex"]
+    terms = ["Jarvis", "WhatsApp", "iMessage", "Gmail", "LinkedIn", "Spotify", "Nifty", "Sensex", "YouTube", "LeetCode", "GitHub",
+             "Todoist", "Bluetooth", "DND"]
     terms += extra_terms or []
     terms = list(dict.fromkeys(t.strip() for t in terms if t and t.strip()))[:MAX_PROMPT_TERMS]
     return "Names and apps: " + ", ".join(terms) + "."

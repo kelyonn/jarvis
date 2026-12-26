@@ -97,6 +97,16 @@ async def test_manual_trash_undo(tmp_path, apps_dir):
     assert f.read_text() == "keep me" and not (ctx.home_dir / ".Trash" / "notes.txt").exists()
 
 
+async def test_trashing_a_second_file_of_the_same_name_keeps_both_and_undo_brings_back_the_right_one(tmp_path, apps_dir):
+    ctx, _, trash, undo = rig(tmp_path, apps_dir, FakeRunner({("osascript",): CmdResult(1, "", "boom")}))
+    old = touch(ctx.home_dir / ".Trash" / "notes.txt", "older file")
+    f = touch(ctx.home_dir / "Desktop" / "notes.txt", "newer file")
+    await trash.handler(ctx, {"path": str(f)})
+    assert old.read_text() == "older file"
+    await undo.handler(ctx, {})
+    assert f.read_text() == "newer file" and old.read_text() == "older file"
+
+
 async def test_finder_trash_undo_from_the_trash_folder(tmp_path, apps_dir):
     ctx, _, trash, undo = rig(tmp_path, apps_dir)  # Finder "succeeds" but the fake does not move anything
     f = touch(ctx.home_dir / "Desktop" / "pic.png", "img")

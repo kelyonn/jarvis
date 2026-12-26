@@ -188,6 +188,7 @@ final class MemoryWindowController {
                              styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "What Jarvis remembers"
             w.isReleasedWhenClosed = false
+            w.sharingType = .none  // left out of screenshots, recordings and screen sharing
             w.contentView = NSHostingView(rootView: MemoryView(model: model))
             w.appearance = NSAppearance(named: .darkAqua)
             w.titlebarAppearsTransparent = true

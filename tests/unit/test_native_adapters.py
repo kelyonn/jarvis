@@ -127,3 +127,13 @@ def test_contacts_reader_collects_phones_and_emails(tmp_path, monkeypatch):
     recs = apple_data.apple_contacts()
     assert recs[0]["name"] == "Arjun Rao"
     assert "+91 98765 43210" in recs[0]["content"] and "arjun@example.com" in recs[0]["content"]
+
+
+@pytest.mark.parametrize("status,body,valid", [(400, '{"error": "invalid_grant"}', False), (503, "down", True)])
+def test_only_a_refused_sign_in_counts_as_expired(jhome, monkeypatch, status, body, valid):
+    import httpx
+
+    s = google.GoogleSession("gmail")
+    google.save_tokens(s._path, {"refresh_token": "r", "client_id": "c", "client_secret": "s"})
+    monkeypatch.setattr(google.httpx, "post", lambda *a, **k: httpx.Response(status, text=body))
+    assert s.valid() is valid

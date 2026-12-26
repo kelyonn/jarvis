@@ -186,9 +186,7 @@ def _cmd_voice_id(args: argparse.Namespace) -> int:
         print("enrolled: only your voice is acted on" if f.exists() else "not enrolled (run: jarvisd voice-id enroll)")
         return 0
     if args.action == "migrate":
-        speaker_id.voiceprint_file().unlink(missing_ok=True)  # the older model's voiceprint; the new model enrols afresh
-        print("Old voiceprint removed. Restart Jarvis, then say \"Hey Jarvis, learn my voice\".")
-        return 0
+        args.action = "enroll"  # learning your voice again moves you to the newer model; the old voiceprint works until then
     if args.action == "forget":
         current_file().unlink(missing_ok=True)
     (paths.run_dir() / "voice_id.json").write_text(json.dumps({"action": args.action}))

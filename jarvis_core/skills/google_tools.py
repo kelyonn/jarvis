@@ -7,6 +7,7 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from jarvis_core import cards
+from jarvis_core.adapters.google import GoogleAuthError
 from jarvis_core.adapters.workspace import CAL_SCOPE, Workspace, WorkspaceError, events_all
 from jarvis_core.errors import SkillError
 from jarvis_core.skills.base import Risk, S, Tool, ToolContext, ToolRegistry, obj
@@ -19,7 +20,7 @@ def _ws(ctx: ToolContext) -> Workspace:
 async def _run(fn, *a: Any, **kw: Any):
     try:
         return await asyncio.to_thread(fn, *a, **kw)
-    except WorkspaceError as e:
+    except (WorkspaceError, GoogleAuthError) as e:
         raise SkillError(str(e)) from e
 
 

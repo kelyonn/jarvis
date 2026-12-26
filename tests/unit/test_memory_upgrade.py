@@ -160,6 +160,23 @@ async def test_search_conversations_tool(mem, tmp_path):
     assert await tool(ctx, {"query": "mars", "days": 7}) == "I don't have a record of that, sir."
 
 
+async def test_yesterday_is_found_after_a_busy_today(mem, tmp_path):
+    reg = ToolRegistry()
+    MT.register(reg)
+    ctx = ctx_for(mem, tmp_path)
+    midnight = ctx.clock().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    for i in range(20):
+        mem.add(Fact(kind="episode", text=f"today chat {i}", created_at=midnight + i))
+    mem.add(Fact(kind="episode", text="yesterday we planned Goa", created_at=midnight - 3600))
+    mem.add(Fact(kind="episode", text="the day before", created_at=midnight - 90000))
+    tool = reg.get("search_conversations").handler
+    out = await tool(ctx, {"days": 1})
+    today, _, yesterday = out.partition("YESTERDAY:\n")
+    assert today.startswith("TODAY:\ntoday chat 19") and yesterday == "yesterday we planned Goa"
+    assert "the day before" in await tool(ctx, {})
+    assert "yesterday" not in await tool(ctx, {"days": 0})
+
+
 def test_synonyms_find_a_reworded_fact(mem):
     mem.add(Fact(kind="fact", text="I was born on 15 Dec 2005 in Vizag"))
     mem.add(Fact(kind="fact", text="I live in Bengaluru"))

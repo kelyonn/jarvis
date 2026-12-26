@@ -137,7 +137,7 @@ class IPCServer:
         await ws.send(P.Control(P.WELCOME, {"core_version": "0.1.0"}).encode())
         if self._on_connect:
             self._on_connect({k: v for k, v in hello.data.items() if k != "token"})
-        self._watchdog = asyncio.create_task(self._watch(ws))
+        watchdog = self._watchdog = asyncio.create_task(self._watch(ws))
         try:
             async for msg in ws:
                 self._last_rx = loop.time()
@@ -165,8 +165,7 @@ class IPCServer:
         except ConnectionClosed:
             pass
         finally:
-            if self._watchdog:
-                self._watchdog.cancel()
+            watchdog.cancel()  # this connection's own: when a new one has replaced it, the newer watchdog must keep running
             if self._conn is ws:
                 self._conn = None
                 if self._on_disconnect:

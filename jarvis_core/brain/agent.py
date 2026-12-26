@@ -43,6 +43,12 @@ _NUDGE = (
     "say you did, are doing or will do something unless a tool has actually run. Only answer in words when no tool is needed."
 )
 
+_NUDGE_LOOKUP = (
+    "You answered from memory something that has to be looked up. Call the tool now and answer only from what it returns: web_search "
+    "for prices, results, versions and news (put the thing being discussed in the query), browser_current_page for the page in "
+    "front, search_conversations for past days."
+)
+
 _NUDGE_REPEAT = (
     "You just repeated your previous answer word for word, but the user asked something new. Do not repeat it. Call the "
     "tool that fits the request (for email: read_messages with source gmail, search_messages, or read_email) and answer "
@@ -81,6 +87,20 @@ _YES_DRAFT = re.compile(
 _REFUSAL = re.compile(
     r"\b(?:can't|cannot|can not|unable|sorry|don't have|do not have|no way to|not able|afraid|couldn't|could not|didn't|"
     r"did not|isn't|is not|wasn't|not found|no such|failed|error|problem|trouble)\b", re.I)
+
+
+# Questions whose answer is only right if it was looked up: results and records that change, the page in front, past chats.
+_LOOKUP = re.compile(
+    r"\bwho won\b|\b(?:latest|newest|current|last|next|recent|final)\b.{0,40}\b(?:race|match|game|fight|final|score|election|version|"
+    r"release|episode|price|champions?|president|prime minister|ceo)\b|\bprice of\b|\bhow much (?:is|does) .{1,40}\bcosts?\b|"
+    r"\b(?:what|which) (?:page|site|tab|website) am i\b|"
+    # only about another day: "what did I say her name was?" is answered from this very chat
+    r"\bwhat did (?:we|i) (?:talk|say|ask|discuss|tell you|chat)\b.*\b(?:yesterday|last \w+|the other day|ago|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b",
+    re.I)
+
+
+def _needs_lookup(user_text: str) -> bool:
+    return bool(_LOOKUP.search(user_text or ""))
 
 
 def _is_command(user_text: str) -> bool:
@@ -132,6 +152,7 @@ class Agent:
         self._clock = clock
         self.pending: Pending | None = None
         self.interrupted = False  # the user cut off the previous reply; set by the daemon, consumed by one turn
+        self._after_interruption = False
         self.tools_used: list[str] = []
         self._recent_categories: list[set[str]] = []  # categories used in the last few turns
         self.plan: TurnPlan | None = None  # how this turn is being handled (kind, reasoning technique, length, sampling)
@@ -150,13 +171,14 @@ class Agent:
 
     async def respond(self, user_text: str) -> AsyncIterator[str]:
         self._held_card = self._held_error = None
+        # Taken now, not cleared at the end: a cut-off turn is cleaned up late and would wipe the flag meant for the next one.
+        self._after_interruption, self.interrupted = self.interrupted, False
         try:
             async for chunk in self._respond(user_text):
                 if self._held_card is not None:  # the answer is starting: show what the tools produced
                     await self._flush_card()
                 yield chunk
         finally:
-            self.interrupted = False
             await self._flush_card()
 
     async def _respond(self, user_text: str) -> AsyncIterator[str]:
@@ -257,7 +279,7 @@ class Agent:
         extra = self.context_provider(user_text) if self.context_provider else {}
         turns = sum(1 for m in self.history.messages() if m.get("role") == "user")
         return build_system_prompt(
-            self.cfg, **extra, plan=plan, user_text=user_text, turn_index=max(0, turns - 1), interrupted=self.interrupted, notes=notes,
+            self.cfg, **extra, plan=plan, user_text=user_text, turn_index=max(0, turns - 1), interrupted=self._after_interruption, notes=notes,
         )
 
     async def _deliberate(self, user_text: str, plan: TurnPlan) -> str:
@@ -321,7 +343,7 @@ class Agent:
         if _REFUSAL.search(text) or text.rstrip().endswith("?"):
             return None
         for cat, rx in self._NEEDS:
-            if rx.search(user_text or "") and cat not in used and cat in (match_categories(user_text) | {cat}):
+            if rx.search(user_text or "") and cat not in used and "routines" not in used and cat in (match_categories(user_text) | {cat}):
                 what = {"notes": "the note", "reminders": "the reminder", "timers": "the timer"}[cat]
                 return f"I haven't actually made {what}: that didn't go through. Say it again and I'll redo it."
         return None
@@ -358,7 +380,7 @@ class Agent:
         failed_rounds = 0
         filler_said = False
         call_counts: dict[str, int] = {}
-        hold_all = _is_command(user_text) and bool(tools)  # a command's answer is judged whole before it is spoken
+        hold_all = (_is_command(user_text) or _needs_lookup(user_text)) and bool(tools)  # a command's answer is judged whole before it is spoken
         if user_text:
             self.plan = plan_turn(user_text, self._last_kind, reasoning=self.cfg.llm.reasoning, max_think_words=self.cfg.llm.max_think_words)
             log.info("turn plan: %s/%s technique=%s think=%d", self.plan.kind, self.plan.complexity, self.plan.technique, self.plan.think_words)
@@ -368,7 +390,7 @@ class Agent:
         for _ in range(max(1, self.cfg.llm.max_tool_iterations)):
             messages = [{"role": "system", "content": self._system_prompt(user_text, plan, notes)}, *self.history.messages()]
             if nudged:
-                messages.append({"role": "system", "content": _NUDGE_REPEAT if repeated_once else _NUDGE})
+                messages.append({"role": "system", "content": _NUDGE_REPEAT if repeated_once else _NUDGE_LOOKUP if _needs_lookup(user_text) else _NUDGE})
             text_parts: list[str] = []
             calls: list[ToolCallEvent] = []
             # Speech must not start with "Opening X now" when no tool is actually called, so while the opening words
@@ -400,13 +422,17 @@ class Agent:
                     yield (" " if flushed else "") + text
                     self.history.add({"role": "assistant", "content": text})
                     return
-                claimed = not self.tools_used and bool(tools) and (_claims_action(text) or _answers_command_with_talk(user_text, text))
+                # after a recent lookup the answer may already be in this chat ("and how much does it cost?")
+                guessed = _needs_lookup(user_text) and not any(self._recent_categories) and bool(text) and not text.endswith("?") and not _REFUSAL.search(text)
+                claimed = not self.tools_used and bool(tools) and (
+                    guessed or _claims_action(text) or _answers_command_with_talk(user_text, text))
                 if claimed and not nudged:
                     nudged = True  # retry once, telling the model to act instead of describing
                     continue
                 fixed = None if claimed else self._reconcile(user_text, text)
                 if claimed:
-                    text = "I'm sorry, I wasn't able to do that one. Could you put it another way?"
+                    text = ("I'm sorry, I couldn't look that up, so I won't guess. Ask me once more?" if guessed
+                            else "I'm sorry, I wasn't able to do that one. Could you put it another way?")
                     yield text
                 elif fixed:
                     text = fixed  # the reply claimed something no tool did: say what really happened instead

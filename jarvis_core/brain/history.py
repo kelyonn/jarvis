@@ -91,15 +91,28 @@ class ConversationHistory:
             cut = user_idx[-self.max_turns]
             self._msgs = self._msgs[cut:]
 
-    def close_interrupted(self, spoken: str) -> None:
+    def close_interrupted(self, spoken: str, user_text: str = "", since: ChatMsg | None = None) -> None:
         """The user cut Jarvis off. Record the reply as finished with only what was actually said, so the model does not
-        resume it or answer the old question again alongside the new one."""
+        resume it or answer the old question again alongside the new one. ``since`` is the last message from before this
+        turn: nothing up to it is touched, because a turn stopped early may not have added anything of its own yet."""
         spoken = (spoken or "").strip()
-        note = f"{spoken} [interrupted]" if spoken else "[interrupted before I said anything]"
-        if self._msgs and self._msgs[-1].get("role") == "assistant" and not self._msgs[-1].get("tool_calls"):
-            self._msgs[-1] = {"role": "assistant", "content": note}
-        elif self._msgs and self._msgs[-1].get("role") in ("user", "tool"):
-            self.add({"role": "assistant", "content": note})
+        note: ChatMsg = {"role": "assistant", "content": f"{spoken} [interrupted]" if spoken else "[interrupted before I said anything]"}
+        start = next((i + 1 for i in range(len(self._msgs) - 1, -1, -1) if self._msgs[i] is since), 0)
+        turn = self._msgs[start:]
+        if turn and turn[-1].get("role") == "assistant" and not turn[-1].get("tool_calls"):
+            self._msgs[-1] = note
+            self._save()
+            return
+        # A tool call must have its result right after it, or the model's next request is refused.
+        answered = {m.get("tool_call_id") for m in self._msgs if m.get("role") == "tool"}
+        asked = next((m["tool_calls"] for m in reversed(self._msgs) if m.get("tool_calls")), [])
+        for c in asked:
+            if c["id"] not in answered:
+                self.add({"role": "tool", "tool_call_id": c["id"], "content": "Cancelled: the user interrupted."})
+        if user_text and not any(m.get("role") == "user" for m in turn):
+            self.add({"role": "user", "content": user_text})
+        if self._msgs:
+            self.add(note)
 
     def last_assistant_text(self) -> str:
         for m in reversed(self._msgs):

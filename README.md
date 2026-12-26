@@ -55,6 +55,7 @@ On first launch it asks for microphone, accessibility, screen recording and Full
 
 > [!TIP]
 > Say **"Hey Jarvis, learn my voice"** and read back six phrases. From then on it only acts on you.
+> Enrolled before the newer voice model arrived? Say it once more: the six phrases move you over, and your old voiceprint is kept until they're done.
 
 ## How it works
 

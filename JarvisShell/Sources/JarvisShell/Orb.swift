@@ -394,6 +394,7 @@ final class OrbPanel: NSPanel {
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false
+        sharingType = .none  // left out of screenshots, recordings and screen sharing
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true  // only clicking the type box takes the keyboard; the orb and buttons never steal it
         isMovableByWindowBackground = false

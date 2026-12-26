@@ -82,9 +82,9 @@ class Workspace:
 
     def _need(self, scope: str, what: str) -> None:
         if not self.session.connected():
-            raise WorkspaceError("You're not signed in to Google yet. Run jarvisd google reauth.")
+            raise WorkspaceError("You're not signed in to Google yet. Run jarvisd google --reauth.")
         if not self.has(scope):
-            raise WorkspaceError(f"I don't have permission to use Google {what} yet. Run jarvisd google reauth and tick the {what} box.")
+            raise WorkspaceError(f"I don't have permission to use Google {what} yet. Run jarvisd google --reauth and tick the {what} box.")
 
     def _get(self, url: str, **params: Any) -> Any:
         r = self.session.request("GET", url, params=params)
@@ -95,7 +95,7 @@ class Workspace:
         if r.status_code == 403 and ("accessNotConfigured" in r.text or "has not been used" in r.text):
             raise WorkspaceError("That Google API isn't switched on for your Google Cloud project. Enable the Calendar and Drive APIs there.")
         if r.status_code in (401, 403):
-            raise WorkspaceError("Google refused. Run jarvisd google reauth to grant the new permissions.")
+            raise WorkspaceError("Google refused. Run jarvisd google --reauth to grant the new permissions.")
         if r.status_code == 404:
             raise WorkspaceError("Google couldn't find that.")
         if r.status_code >= 400:

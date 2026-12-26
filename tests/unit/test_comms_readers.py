@@ -540,6 +540,7 @@ async def test_a_failing_gmail_account_is_backed_off_not_hammered(monkeypatch, c
     with caplog.at_level(logging.WARNING, logger="jarvis_core.comms.gmail"):
         for _ in range(5):
             assert await multi.unread() == []
+    assert "refresh failed" in multi.problem  # so nobody says "no new mail" about an inbox that was never read
     assert Dead.calls == 1  # the next four polls were skipped during the back-off
     assert sum("failed" in r.message for r in caplog.records) == 1
     now[0] += G.BACKOFF_START_S + 1

@@ -99,13 +99,18 @@ async def _read_conversation(ctx: ToolContext, a: dict[str, Any]) -> str:
 # ---- reading -----------------------------------------------------------------------------------------
 
 
+def _problems(hub: Any, sources: list[str]) -> list[str]:
+    """Why any of these sources could not be read. Ask after reading: that is when a dead sign-in shows up."""
+    status = hub.status()
+    return [f"{s}: {status[s][1]}" for s in sources if s in status and not status[s][0] and status[s][1]]
+
+
 async def _read_messages(ctx: ToolContext, a: dict[str, Any]) -> str:
     hub = _svc(ctx, "comms")
     source = a.get("source")
     sources = [source] if source and source != "all" else [s for s in hub.enabled_sources() if s != "linkedin"]
-    status = hub.status()
-    problems = [f"{s}: {status[s][1]}" for s in sources if s in status and not status[s][0] and status[s][1]]
     items = await hub.unread(since=datetime.now().astimezone() - timedelta(days=3), sources=sources)
+    problems = _problems(hub, sources)
     person = (a.get("person") or "").strip().lower()
     if person:
         items = [i for i in items if person in i.sender.lower()]
@@ -116,9 +121,11 @@ async def _read_messages(ctx: ToolContext, a: dict[str, Any]) -> str:
         cards.post(ctx, cards.messages_card(items))
     text = summarise_items(items)
     if problems and not items:
-        text = "I couldn't read that, sir. " + problems[0]
+        text = "I couldn't read that, sir. " + " ".join(problems)
     elif len(items) > 1:  # the plain summary is the fallback; the detail lets the reply say what people actually want
         text += DETAIL_MARK + full_messages(items, 25)
+    if problems and items and source and source != "all":
+        text = f"I couldn't check all of it. {' '.join(problems)} {text}"
     return text
 
 
@@ -134,6 +141,8 @@ async def _find_email(ctx: ToolContext, a: dict[str, Any]) -> Item:
     hits = [i for i in items if all(w in f"{i.sender} {i.title} {i.body}".lower() for w in words)] if words else items
     if not hits and needle:
         hits = await gmail.search(needle, 5)
+    if not hits and (why := getattr(gmail, "problem", "")):
+        raise SkillError(f"I couldn't check your email, sir. {why}")
     if not hits:
         raise SkillError(f"I couldn't find an email matching {needle or 'that'}, sir.")
     return max(hits, key=lambda i: i.timestamp or datetime.min.astimezone())
@@ -168,7 +177,9 @@ async def _search_messages(ctx: ToolContext, a: dict[str, Any]) -> str:
     items = await hub.unread(since=datetime.now().astimezone() - timedelta(days=14), sources=sources)
     hits = [i for i in items if needle in f"{i.sender} {i.title} {i.body}".lower()]
     if not hits:
-        return f"Nothing in your recent messages mentions {a['query']}, sir."
+        missed = _problems(hub, sources)
+        return f"Nothing in your unread messages mentions {a['query']}, sir." + (
+            f" I couldn't check everything, though. {' '.join(missed)}" if missed else "")
     cards.post(ctx, cards.messages_card(hits))
     return summarise_items(hits)
 

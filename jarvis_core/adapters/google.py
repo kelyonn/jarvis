@@ -77,6 +77,10 @@ class GoogleAuthError(RuntimeError):
     pass
 
 
+class GoogleSignInExpired(GoogleAuthError):
+    """Google revoked or expired the saved sign-in; only signing in again helps."""
+
+
 def refresh_access_token(path: Path | str) -> str:
     tokens = load_tokens(path) or {}
     need = ("refresh_token", "client_id", "client_secret")
@@ -85,8 +89,10 @@ def refresh_access_token(path: Path | str) -> str:
     r = httpx.post(TOKEN_ENDPOINT, timeout=30, data={
         "client_id": tokens["client_id"], "client_secret": tokens["client_secret"],
         "refresh_token": tokens["refresh_token"], "grant_type": "refresh_token"})
+    if "invalid_grant" in r.text:  # read aloud, so plain words
+        raise GoogleSignInExpired("Google no longer accepts the saved sign-in. Run jarvisd google --reauth to sign in again.")
     if r.status_code != 200:
-        raise GoogleAuthError(f"Google token refresh failed ({r.status_code}): {r.text[:200]}")
+        raise GoogleAuthError(f"Google had a problem refreshing the sign-in ({r.status_code}).")
     new = r.json().get("access_token", "")
     if not new:
         raise GoogleAuthError("Google returned no access token.")
@@ -114,8 +120,10 @@ class GoogleSession:
         try:
             refresh_access_token(self._path)
             return True
-        except Exception as e:  # noqa: BLE001
-            return "invalid_grant" not in str(e)  # offline or a Google outage is not proof of revocation
+        except GoogleSignInExpired:
+            return False
+        except Exception:  # noqa: BLE001 - offline or a Google outage is not proof of revocation
+            return True
 
     def scopes(self) -> str:
         saved = str((load_tokens(self._path) or {}).get("scope", ""))

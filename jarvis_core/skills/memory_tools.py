@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from jarvis_core import cards
@@ -110,26 +111,36 @@ async def _recall(ctx: ToolContext, a: dict[str, Any]) -> str:
 async def _search_conversations(ctx: ToolContext, a: dict[str, Any]) -> str:
     """Earlier exchanges, newest first: "what did we talk about yesterday", "what did I ask about the flight last week"."""
     mem = _mem(ctx)
-    days = max(1, min(int(a.get("days") or 30), 365))
-    since = ctx.clock().timestamp() - days * 86400
+    days = max(0, min(int(a["days"]) if a.get("days") is not None else 30, 365))
+    midnight = ctx.clock().replace(hour=0, minute=0, second=0, microsecond=0)
+    since = midnight.timestamp() - days * 86400  # whole days: "yesterday" includes yesterday morning
     q = (a.get("query") or "").strip()
     if q:
         found = mem.search(q, k=5, kinds=("episode",), since=since)
-    else:
-        found = [f for f in mem.list("episode") if f.created_at >= since][:5]
-    if not found:
-        return "I don't have a record of that, sir." if q else "We haven't spoken in that time, sir."
-    return "\n".join(f.text for f in found)
+        return "\n".join(f.text for f in found) or "I don't have a record of that, sir."
+    by_day: dict[date, list[str]] = {}
+    for f in mem.list("episode"):
+        if f.created_at >= since:
+            by_day.setdefault(datetime.fromtimestamp(f.created_at, midnight.tzinfo).date(), []).append(f.text)
+    if not by_day:
+        return "We haven't spoken in that time, sir."
+    names = {midnight.date(): "TODAY", midnight.date() - timedelta(days=1): "YESTERDAY"}
+    per_day = max(3, 24 // (days + 1))  # a busy today must not crowd out the day being asked about
+    return "\n\n".join(f"{names.get(d) or d.strftime('%A %d %B').upper()}:\n" + "\n".join(texts[:per_day])
+                       for d, texts in list(by_day.items())[:8])
 
 
 def _forget_target(ctx: ToolContext, a: dict[str, Any]) -> list[Fact]:
     mem = _mem(ctx)
     q = (a.get("query") or "").strip()
     if q:
-        return mem.about(q) or mem.search(q, k=3)
-    fid = ctx.state.get(LAST_KEY)
-    last = (mem.get(fid) if fid else None) or mem.last()
-    return [last] if last else []
+        found = mem.about(q) or mem.search(q, k=3)
+    else:
+        fid = ctx.state.get(LAST_KEY)
+        last = (mem.get(fid) if fid else None) or mem.last()
+        found = [last] if last else []
+    have = {f.id for f in found}
+    return found + [e for e in mem.episodes_repeating(found) if e.id not in have]
 
 
 def _classify_forget(ctx: ToolContext, a: dict[str, Any]) -> Decision:
@@ -152,8 +163,9 @@ async def _forget(ctx: ToolContext, a: dict[str, Any]) -> str:
     n = mem.delete_many(targets)
     ctx.state.pop(LAST_KEY, None)
     ctx.audit.write("memory_forget", count=n)
-    if n == 1:
-        return f"Forgotten, sir: {_plain(targets[0])}."
+    facts = [f for f in targets if f.kind != "episode"]
+    if n == 1 or len(facts) == 1:
+        return f"Forgotten, sir: {_plain((facts or targets)[0])}."
     return f"Forgotten, sir. That was {n} items."
 
 
@@ -169,8 +181,8 @@ def register(reg: ToolRegistry) -> None:
     reg.register(Tool(
         "search_conversations",
         "Look back through earlier conversations with the user, optionally for a topic and within the last N days "
-        "('what did we talk about yesterday', 'what did I ask about the flight last week').",
-        obj({"query": S("Optional topic to look for"), "days": I("How many days back, default 30")}),
+        "('what did we talk about yesterday': days 1; 'what did I ask about the flight last week'). Answer only from the day asked about.",
+        obj({"query": S("Optional topic to look for"), "days": I("How many days back, default 30; 0 is today only")}),
         _search_conversations, category="memory", untrusted_output=False))
     reg.register(Tool(
         "forget",

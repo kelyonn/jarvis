@@ -67,17 +67,14 @@ async def build_runtime(cfg: Config, *, standalone: bool, ipc_file: str | None) 
             from jarvis_core.voice.speaker_id import SpeakerVerifier
 
             old_print = speaker_id.voiceprint_file().exists() and not wespeaker.voiceprint_file().exists()
-            if old_print and cfg.voice.speaker_model == "wespeaker":
-                log.info("voice recognition: your voiceprint is from the older model; run `jarvisd voice-id migrate` to switch")
             if cfg.voice.speaker_model == "wespeaker" and not old_print:
-
-                v = cfg.voice
-                v.speaker_threshold, v.speaker_wake_threshold = v.wespeaker_threshold, v.wespeaker_wake_threshold
-                v.speaker_barge_threshold, v.speaker_grace_threshold = v.wespeaker_barge_threshold, v.wespeaker_grace_threshold
-                v.speaker_adapt_min = min(v.speaker_adapt_min, 0.45)
                 daemon.verifier = SpeakerVerifier(wespeaker.WeSpeakerEncoder(), wespeaker.voiceprint_file())
+                wespeaker.use_thresholds(cfg.voice)
             else:
                 daemon.verifier = SpeakerVerifier()
+                if cfg.voice.speaker_model == "wespeaker":
+                    log.info("voice recognition: your voiceprint is from the older model; say \"learn my voice\" to upgrade")
+                    daemon.better_verifier = lambda: SpeakerVerifier(wespeaker.WeSpeakerEncoder(), wespeaker.voiceprint_file())
             log.info("voice recognition: %s", "enrolled" if daemon.verifier.enrolled else "ready (not enrolled yet)")
         except Exception as e:  # noqa: BLE001
             log.info("voice recognition unavailable: %s", e)
@@ -218,7 +215,7 @@ def _attach_memory(rt: Runtime, llm) -> None:
     ctx = rt.assistant.ctx
     if ctx is None or not rt.cfg.memory.enabled:
         return
-    mem = SQLiteMemory()
+    mem = SQLiteMemory(max_facts=rt.cfg.memory.max_facts)
     ctx.services["memory"] = mem
     extractor = Extractor(mem, llm, enabled=rt.cfg.memory.auto_extract)
     rt.daemon.hooks.on_turn_done.append(extractor.on_turn_done)

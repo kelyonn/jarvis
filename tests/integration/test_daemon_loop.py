@@ -1001,3 +1001,33 @@ async def test_space_mode_is_on_by_default_and_tells_the_shell():
     Daemon(d_cfg, fe, assistant=Assistant.create(d_cfg, llm=ScriptedLLM(["ok"]), text_only=True), stt=FakeSTT(), tts=FakeTTS(),
            wake=FakeWake(), vad_factory=EnergyVAD, hooks=Hooks())
     assert fe.options == {"space_to_interrupt": True, "wake_listening": True}
+
+
+async def test_learning_your_voice_moves_you_to_the_newer_model_and_keeps_the_old_voiceprint_until_then(jarvis_home):
+    from jarvis_core.voice import enroll, speaker_id
+
+    rig = await Rig(stt_texts=list(enroll.PHRASES)).start()
+    try:
+        d = rig.daemon
+        old, new = _EnrolVerifier(), _EnrolVerifier()
+        d.verifier, d.better_verifier = old, lambda: new
+        speaker_id.voiceprint_file().write_bytes(b"old")
+        d._enroll = enroll.EnrollSession()
+        for i, phrase in enumerate(enroll.PHRASES):
+            assert d.verifier is old and speaker_id.voiceprint_file().exists(), i
+            await enroll.step(d, b"\x01\x00" * 32000, phrase)
+        assert d.verifier is new and new.enrolled and not old.enrolled and d.better_verifier is None
+        assert not speaker_id.voiceprint_file().exists()
+        assert d.cfg.voice.speaker_wake_threshold == d.cfg.voice.wespeaker_wake_threshold
+    finally:
+        await rig.stop()
+
+
+async def test_overheard_speech_is_not_written_to_the_log(caplog):
+    rig = await Rig(stt_texts=["a private chat nearby"]).start()
+    try:
+        with caplog.at_level("DEBUG"):
+            await rig.daemon._siri_check(b"\x01\x00" * 16000)
+        assert "private chat" not in caplog.text
+    finally:
+        await rig.stop()

@@ -67,7 +67,7 @@ final class DaemonSupervisor {
     // MARK: internals
 
     private func launch() {
-        guard wanted else { return }
+        guard wanted, process == nil else { return }  // "Restart" during a retry wait must not end up with two daemons
         guard let py = Self.pythonPath() else {
             NSLog("Jarvis: no Python venv found (run scripts/install.sh)")
             status = .failed

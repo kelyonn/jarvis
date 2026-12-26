@@ -11,7 +11,7 @@ from jarvis_core.config import Config
 from jarvis_core.daemon import Daemon, Hooks
 from jarvis_core.frontend import FakeFrontend
 from jarvis_core.interfaces import AudioChunk, Transcript
-from jarvis_core.skills.base import CmdResult
+from jarvis_core.skills.base import CmdResult, run_cmd
 from jarvis_core.state import State
 from jarvis_core.voice.vad import EnergyVAD
 
@@ -74,6 +74,9 @@ class Rig:
         self.frontend = FakeFrontend(auto_finish=auto_finish)
         self.llm = ScriptedLLM(replies or ["Good evening, sir."])
         self.assistant = assistant or Assistant.create(self.cfg, llm=self.llm, text_only=True)
+        ctx = getattr(self.assistant, "ctx", None)
+        if ctx is not None and ctx.runner is run_cmd:
+            ctx.runner = FakeRunner()  # "open the calendar" in a test must not open Calendar on this Mac
         self.wake = FakeWake()
         self.stt = FakeSTT(stt_texts)
         self.tts = FakeTTS()

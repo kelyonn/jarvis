@@ -73,7 +73,7 @@
 
 - name: routine
   patterns:
-    - '^(?:start|run|activate|begin|enable|switch to) (?:my |the )?(?P<name>[a-z ]{2,30}?)(?: mode| routine| setup)$'
+    - '^(?:start|run|activate|begin|enable|switch to) (?:my |the )?(?!(?:dark|light|night) mode$)(?P<name>[a-z ]{2,30}?)(?: mode| routine| setup)$'
     - '^(?:work|focus|study|dev|morning|evening|meeting) mode$'
   tool: run_routine
   args: {name: "{name}"}
@@ -359,14 +359,14 @@
 
 - name: focus_app
   patterns:
-    - '^(?:switch|go) to (?:the )?(?P<name>[a-z0-9][a-z0-9 .+\-]{1,38}?)(?: app)?$'
+    - '^(?:switch|go) to (?:the )?(?!(?:dark|light) mode$)(?P<name>[a-z0-9][a-z0-9 .+\-]{1,38}?)(?: app)?$'
   tool: focus_app
   args: {name: "{name}"}
   reply: "{name} is up, sir."
 
 - name: quit_app
   patterns:
-    - '^(?:quit|close|exit|kill|shut down) (?:the )?(?P<name>[a-z0-9][a-z0-9 .+\-]{1,38}?)(?: app)?$'
+    - '^(?:quit|close|exit|kill|shut down) (?:the )?(?!.*\b(?:tabs?|windows?|everything|all|computer|laptop|mac|macbook|system)\b)(?P<name>[a-z0-9][a-z0-9 .+\-]{1,38}?)(?: app)?$'
   tool: quit_app
   args: {name: "{name}"}
   reply: "Closing {name}, sir."
@@ -873,3 +873,17 @@
   args: {query: "{q}"}
   reply: "{result}"
 
+- name: percent_of
+  patterns:
+    - '^(?:what(?:s| is)|how much is|calculate|work out)? ?(?P<p>\d+(?:\.\d+)?) ?(?:%|percent) of (?P<x>\d+(?:\.\d+)?)$'
+  tool: calculate
+  args: {expression: "{p}% of {x}"}
+  reply: "{p} percent of {x} is {result}."
+
+- name: convert_units
+  patterns:
+    - '^how many (?P<to>[a-z]+) (?:is|are|in|are in|are there in) (?P<v>\d+(?:\.\d+)?) (?P<from>(?!people|teams)[a-z]+)$'
+    - '^(?:convert |whats |what is )(?P<v>\d+(?:\.\d+)?) ?(?P<from>[a-z]+) (?:to|into|in) (?P<to>[a-z]+)$'
+  tool: convert_units
+  args: {value: "{v}", from_unit: "{from}", to_unit: "{to}"}
+  reply: "{result}"

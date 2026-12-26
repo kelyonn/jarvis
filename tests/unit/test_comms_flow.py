@@ -156,6 +156,14 @@ async def test_imessage_prefill_verified_then_fallback():
     assert_never_sends(shell2, runner2)
 
 
+async def test_a_group_imessage_draft_never_goes_to_the_senders_private_chat():
+    runner = FakeRunner()
+    ch = Channel("imessage", "+919876500001", "Rahul", phone="+919876500001", is_group=True)
+    with pytest.raises(SkillError, match="group chat"):
+        await Inserter(make_ctx(FakeShell(), runner), settle_s=0).insert(Draft(ch, "x"))
+    assert runner.calls == []
+
+
 async def test_gmail_creates_draft_with_threading_and_opens_it():
     session = FakeSession()
     runner = FakeRunner()

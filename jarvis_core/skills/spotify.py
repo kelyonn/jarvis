@@ -184,7 +184,7 @@ async def _queue_song(ctx: ToolContext, a: dict[str, Any]) -> str:
     uri, spoken = found
     async with httpx.AsyncClient(timeout=10, headers={"Authorization": f"Bearer {token}"}) as c:
         r = await c.post("https://api.spotify.com/v1/me/player/queue", params={"uri": uri})
-    if r.status_code == 403:
+    if r.status_code in (401, 403):  # signed in before the queue permissions were added
         raise SkillError("Spotify needs you to sign in again for this, sir. Run jarvisd spotify-login.")
     if r.status_code == 404:
         raise SkillError("Spotify needs to already be playing before I can queue anything, sir.")
@@ -197,6 +197,8 @@ async def _list_queue(ctx: ToolContext, a: dict[str, Any]) -> str:
     token = await user_token()
     async with httpx.AsyncClient(timeout=10, headers={"Authorization": f"Bearer {token}"}) as c:
         r = await c.get("https://api.spotify.com/v1/me/player/queue")
+    if r.status_code in (401, 403):
+        raise SkillError("Spotify needs you to sign in again for this, sir. Run jarvisd spotify-login.")
     if r.status_code != 200:
         raise SkillError("I couldn't read your Spotify queue, sir.")
     items = r.json().get("queue") or []

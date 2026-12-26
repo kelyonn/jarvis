@@ -54,7 +54,7 @@ def test_snippets_always_include_preferences_and_skip_style(mem):
     assert [f.text for f in mem.list("style")] == ["On WhatsApp the user writes long messages"]
 
 
-def test_about_clear_and_cap(mem, monkeypatch):
+def test_about_clear_and_cap(mem):
     mem.add(Fact(text="Rahul owes me lunch"))
     mem.add(Fact(text="Meeting rahulson tomorrow"))  # not a whole-word match
     mem.add(Fact(kind="person", text="The user's brother is Arjun", meta={"alias": "brother", "name": "Arjun"}))
@@ -62,7 +62,7 @@ def test_about_clear_and_cap(mem, monkeypatch):
     assert len(mem.about("Arjun")) == 1 and len(mem.about("brother")) == 1
     assert mem.last().kind == "person"
     assert mem.clear() == 3 and mem.list() == []
-    monkeypatch.setattr("jarvis_core.memory.store.MAX_FACTS", 3)
+    mem.max_facts = 3
     mem.add(Fact(kind="person", text="Mum is Asha", meta={}))
     for i in range(5):
         mem.add(Fact(text=f"transient fact number {i}", created_at=100 + i))

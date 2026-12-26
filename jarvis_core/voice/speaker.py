@@ -24,6 +24,7 @@ class Speaker:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jarvis-tts")
         self.current_utt: str | None = None
         self.spoken_text: list[str] = []
+        self.last_text = ""  # the whole last reply, including sentences left on the card and not said aloud
         self.last_screen = ""  # the formatted (markdown) part of the last reply, if it had one
         self.cap_source: Callable[[], int | None] | None = None  # how many sentences to voice for this reply (None = all)
 
@@ -111,6 +112,7 @@ class Speaker:
             self.cap_source = None  # one reply only
             full = " ".join(voiced).strip()
             self.spoken_text.append(full)
+            self.last_text = " ".join(spoken).strip()
         return " ".join(voiced).strip()
 
     async def speak(self, text: str, **kw) -> str:

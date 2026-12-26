@@ -201,6 +201,18 @@ async def test_state_replayed_on_reconnect(rig):
     await ws.close()
 
 
+async def test_a_replaced_connection_does_not_switch_off_the_new_ones_watchdog(rig):
+    fe, info = rig
+    old = await _client(info)
+    await _recv_ctl(old, P.WELCOME)
+    new = await _client(info)
+    await _recv_ctl(new, P.WELCOME)
+    await old.wait_closed()
+    await asyncio.sleep(0.1)
+    assert fe.connected and not fe.server._watchdog.done()
+    await new.close()
+
+
 async def test_shell_lost_timer(tmp_path):
     lost = []
     fe = IPCFrontend(str(tmp_path / "i.json"), shell_lost_timeout_s=0.2, on_shell_lost=lambda: lost.append(1))

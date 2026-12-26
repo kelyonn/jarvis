@@ -16,7 +16,8 @@ _KEYWORDS: dict[str, str] = {
     "messaging": r"messag|text (?:him|her|them|my|mom|dad)|whatsapp|imessage|e-?mail|gmail|inbox|linkedin|reply|draft|\bdm\b|\bvip|"
                  r"unread|tell (?:him|her|them)|let .{1,20} know|write to|compose",
     "windows": r"window|snap|half|fullscreen|full screen|maximi[sz]e|minimi[sz]e|tile|left side|right side|move this",
-    "files": r"\bfiles?\b|\bcopy (?:the |this |that )?(?:file|folder)|duplicate|folder|document|download|desktop|trash|finder|\bpdf\b|rename|directory|find my|\bundo\b|put (?:it|that|them) back",
+    "files": r"\bfiles?\b|\bcopy (?:the |this |that )?(?:file|folder)|duplicate|folder|document|download|desktop|trash|finder|\bpdf\b|rename|directory|find my|\bundo\b|put (?:it|that|them) back|put (?:that|the|this) file back|"
+             r"\bsave (?:it|this|that)\b|\bwrite\b.*\b(?:script|program)\b",
     "media": r"music|\bplay\b|pause|song|track|spotify|volume|\bmute|louder|quieter|sound|podcast|\bskip|next|previous|playlist",
     "display": r"brightness|dark mode|light mode|lock (?:the |my )?(?:screen|mac)|display|screen off",
     "power": r"battery|\bsleep\b|restart|shut ?down|reboot|empty (?:the )?trash|awake|caffeinate",
@@ -26,7 +27,7 @@ _KEYWORDS: dict[str, str] = {
     "todos": r"\bto-?dos?\b|\bto do(?:s\b| lists?\b)|todoist|\b(?:my|open|pending|overdue) tasks?\b|\btask lists?\b|checklist|\boverdue\b|"
              r"\bdue (?:today|tomorrow|this week)\b|(?:have|need|got) to do (?:today|tomorrow|this week)",
     "timers": r"timer|alarm|countdown|stopwatch|wake me",
-    "browser": r"\btabs?\b|browser|chrome|safari|webpage|website|web page|search for",
+    "browser": r"\btabs?\b|(?:what|which) (?:page|site)|this page|browser|chrome|safari|webpage|website|web page|search for",
     "clipboard": r"clipboard|copied|\bpaste|\bcopy\b",
     "terminal": r"terminal|command|shell|script|\bgit\b|\bnpm\b|\bbrew\b|\bpip\b|\bssh\b|\brun \S",
     "routines": r"\bmode\b|routine|workspace|setup|set up my",
@@ -35,12 +36,12 @@ _KEYWORDS: dict[str, str] = {
     "focus": r"\bfocus\b|do not disturb|don'?t disturb|\bdnd\b",
     "calendar": r"calendar|appointment|meeting|schedule|\bevent|book (?:a|an|me)\b",
     "drive": r"\bdrive\b|google docs?|\bdocs?\b|spreadsheet|\bsheets?\b|slides|presentation|my files in",
-    "vision": r"screen|\bsee\b|look at|this error|explain this|computer use|click|on my display|what am i looking|\bcode\b|"
+    "vision": r"screen|use the mouse|mouse and keyboard|\bsee\b|look at|this error|explain this|computer use|click|on my display|what am i looking|\bcode\b|"
               r"leetcode|hackerrank|editor|\bline \d+|\b(?:change|fix|edit|type|correct|update) (?:it|this|that|the code|my code)\b",
     "ui": r"\bclick|\bpress\b|\btap\b|button|\bmenu\b|checkbox|toggle|tick |untick|text field|type (?:in|into)|fill (?:in|out)|"
           r"turn (?:on|off) the|switch (?:on|off) the|select the|\btab\b|scroll|dropdown|slider",
     "math": r"calculat|comput|solve|equation|integral|derivative|differentiat|simplif|factori|expand|limit of|\d\s*[-+*/^x×÷]\s*\d|\d\s*%|percent|square root|sqrt|cube root|log\b|\bsin\b|\bcos\b|\btan\b|how much is|what(?:'s| is) \d",
-    "utility": r"convert|how many (?:km|miles|kilo|pounds|ounces|feet|inches|meters|litres|liters|gallons|cups|grams|mb|gb)|"
+    "utility": r"convert|how many (?:km|kilomet(?:re|er)s?|cent\w+|yards|stone|miles|kilo|pounds|ounces|feet|inches|meters|litres|liters|gallons|cups|grams|mb|gb)|"
                r"\bin (?:km|miles|kg|pounds|fahrenheit|celsius|feet|inches|meters|litres|liters|gigabytes|megabytes)\b|"
                r"time (?:is it )?in\b|what time (?:is it )?in|time difference|days? (?:until|till|since|from)|how long (?:until|till)|"
                r"what day (?:is|was|will)|which day|downloads?\b|latest file|newest file|recent(?:ly)? (?:file|download|saved)|just downloaded",
@@ -67,6 +68,7 @@ def select_categories(text: str, sticky: set[str] | None = None) -> set[str] | N
 # Speech recognition often turns "note" into "node" ("create a node called groceries"); fix it before routing so the notes tools
 # are offered and the model is not left guessing.
 _ASR_FIXES = (
+    (re.compile(r"\b(?:leak|leet|lead|lit) code\b", re.I), lambda m: "LeetCode"),
     (re.compile(r"\bnodes?\b(?=\s+(?:called|named|titled|about|for|on|with|saying|that says)\b)", re.I), lambda m: "note" if m.group(0).lower() == "node" else "notes"),
     (re.compile(r"\b(?:create|make|add|write|take|start)\s+(?:a\s+|an\s+|the\s+|new\s+|me\s+a\s+)*(node)\b", re.I), lambda m: m.group(0)[: m.start(1) - m.start(0)] + "note"),
 )

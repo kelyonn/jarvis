@@ -9,6 +9,7 @@ Order of handling for each utterance:
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 from collections.abc import AsyncIterator
@@ -18,12 +19,15 @@ from typing import Any
 from jarvis_core import paths
 from jarvis_core.brain.agent import Agent
 from jarvis_core.brain.history import ConversationHistory
+from jarvis_core.brain.toolselect import fix_asr
 from jarvis_core.config import Config
 from jarvis_core.frontend import Frontend
 from jarvis_core.interfaces import LLM
 from jarvis_core.router import IntentRouter, normalise
 from jarvis_core.skills.base import ToolContext, ToolRegistry
 from jarvis_core.skills.registry import build_registry
+
+log = logging.getLogger(__name__)
 
 _ENDERS = re.compile(
     r"^(?:thanks|thank you|thank you very much|cheers|that(?:s| is| will be) (?:all|it|enough)|nothing else|"
@@ -106,12 +110,18 @@ class Assistant:
                 from jarvis_core.memory.voice import second_person
 
                 out["memory_snippets"] = [second_person(t) for t in (snip(user_text, 5) if snip else [f.text for f in memory.search(user_text, k=5)])]
+                said = [str(m.get("content") or "")[:160] for m in self.history.messages() if m.get("role") == "user"]
+                talk: list[str] = []
+                related = getattr(memory, "related_episodes", None)
+                if related is not None:  # earlier chats on this subject, minus what is already in this conversation
+                    talk = [f"Earlier conversation: {f.text}" for f in related(user_text) if not any(s and f"You said: {s} |" in f.text for s in said)]
                 recent = getattr(memory, "recent_episodes", None)
-                if recent is not None and sum(1 for m in self.history.messages() if m.get("role") == "user") <= 1:
+                if recent is not None and len(said) <= 1:
                     # A fresh conversation: remind the model what you last talked about, so you can pick it up.
-                    out["recent_talk"] = recent(3)
+                    talk += [t for t in recent(3) if t not in talk]
+                out["recent_talk"] = talk
             except Exception:
-                pass
+                log.warning("could not read memory for this turn", exc_info=True)
         return out
 
     # --------------------------------------------------------------------- turn
@@ -124,6 +134,7 @@ class Assistant:
 
     async def respond_stream(self, text: str) -> AsyncIterator[str]:
         self.last_turn = TurnOutcome()
+        text = fix_asr(text)
         agent = self.agent
         if agent is None:  # plain chat (tests / degraded mode)
             from jarvis_core.brain.chat import chat_turn

@@ -8,14 +8,17 @@ re-exported here so callers have one place to import from.
 from __future__ import annotations
 
 import asyncio
+import html
 import io
 import json
 import logging
+import re
 import time
 import wave
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -427,7 +430,37 @@ from jarvis_core.adapters.google import (  # noqa: E402,F401
 # ---------------------------------------------------------------------------
 
 
+_RESULT = re.compile(r'class="result__a"[^>]*?href="([^"]+)"[^>]*>([\s\S]*?)</a>')
+_SNIPPET = re.compile(r'class="result__snippet"[^>]*>([\s\S]*?)</a>')
+
+
+def _plain(fragment: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
+def parse_results(page: str, max_results: int = 5) -> list[str]:
+    """``title: snippet (url)`` lines from DuckDuckGo's plain HTML results page, without the ads."""
+    out: list[str] = []
+    hits = list(_RESULT.finditer(page))
+    for m, nxt in zip(hits, [*hits[1:], None], strict=True):
+        url = html.unescape(m[1])
+        if "uddg=" in url:  # sometimes wrapped in a redirect
+            url = parse_qs(urlsplit(url).query).get("uddg", [url])[0]
+        if not url.startswith("http") or "duckduckgo.com/y.js" in url:
+            continue
+        snip = _SNIPPET.search(page, m.end(), nxt.start() if nxt else len(page))
+        out.append(f"{_plain(m[2])}: {_plain(snip[1]) if snip else ''} ({url})")
+    return out[:max_results]
+
+
 def web_search(query: str, max_results: int = 5) -> str:
+    try:
+        r = httpx.post("https://html.duckduckgo.com/html/", data={"q": query}, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        r.raise_for_status()
+        if found := parse_results(r.text, max_results):
+            return "\n".join(found)
+    except httpx.HTTPError as e:
+        log.info("direct web search failed (%s); trying ddgs", e.__class__.__name__)
     try:
         from ddgs import DDGS
 
@@ -439,8 +472,6 @@ def web_search(query: str, max_results: int = 5) -> str:
 
 def fetch_url(url: str, max_chars: int = 6000) -> str:
     try:
-        import re
-
         from jarvis_core.policy.netguard import fetch_public
 
         text = re.sub(r"<(script|style)[\s\S]*?</\1>", " ", fetch_public(url))

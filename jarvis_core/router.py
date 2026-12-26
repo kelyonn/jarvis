@@ -71,6 +71,8 @@ class RoutedCall:
     follow_up: bool = True
 
     def render_reply(self, result: str) -> str:
+        if self.tool == "calculate" and result.startswith("Result: "):  # the tool's reply is written for the model
+            result = result.splitlines()[0].removeprefix("Result: ")
         data = {**self.groups, **{k: v for k, v in self.args.items()}, "result": result}
         try:
             return vary(self.reply_template).format_map(_Safe(data))

@@ -160,8 +160,9 @@ def _associations(pool, bags, df, q) -> dict[str, dict[str, float]]:
 class SQLiteMemory:
     """Implements :class:`jarvis_core.interfaces.MemoryStore`."""
 
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, max_facts: int = MAX_FACTS) -> None:
         self.path = Path(path) if path else paths.memory_db()
+        self.max_facts = max_facts
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, check_same_thread=False)
         self._db.execute(
@@ -202,11 +203,11 @@ class SQLiteMemory:
             fid = fact.id or uuid.uuid4().hex[:12]
             self._db.execute("INSERT OR REPLACE INTO facts VALUES (?,?,?,?,?,?,?)",
                              (fid, fact.kind, fact.text.strip(), norm, json.dumps(fact.meta), now, fact.confidence))
-            over = self._db.execute("SELECT COUNT(*) FROM facts").fetchone()[0] - MAX_FACTS
-            if over > 0:  # drop the oldest low-value facts, never people or preferences
+            over = self._db.execute("SELECT COUNT(*) FROM facts").fetchone()[0] - self.max_facts
+            if over > 0:  # old chats go first, then the oldest low-value facts, never people or preferences
                 self._db.execute(
                     "DELETE FROM facts WHERE id IN (SELECT id FROM facts WHERE kind IN ('episode','fact','loop','style') "
-                    "ORDER BY created_at LIMIT ?)", (over,))
+                    "ORDER BY kind != 'episode', created_at LIMIT ?)", (over,))
             self._db.commit()
             return fid
 
@@ -336,6 +337,19 @@ class SQLiteMemory:
             if f.text not in out:
                 out.append(f.text)
         return out[: k + 8]
+
+    def related_episodes(self, query: str, k: int = 3) -> list[Fact]:
+        """Past exchanges that really are about ``query``. Search ranks but always returns something, so a match also needs an
+        uncommon word in common, or several ordinary ones: "open Spotify" must not drag in every earlier "open ..."."""
+        q = tokens(query)
+        bags = {f.id: tokens(f.text) for f in self.list("episode")} if q else {}
+        rare = {t for t in q if 0 < sum(t in b for b in bags.values()) <= max(3, len(bags) // 50)}
+        return [f for f in self.search(query, 3 * k, kinds=("episode",)) if rare & bags[f.id] or len(q & bags[f.id]) >= 3][:k]
+
+    def episodes_repeating(self, facts: list[Fact]) -> list[Fact]:
+        """Past exchanges that say what these facts say. Forgetting a fact has to take them too, or it can still be recalled."""
+        bags = [b for f in facts if f.kind != "episode" and len(b := tokens(f.text) - {"user"}) >= 2]
+        return [e for e in self.list("episode") if any(len(b & tokens(e.text)) >= 0.75 * len(b) for b in bags)]
 
     def recent_episodes(self, n: int = 3, within_days: float = 14.0) -> list[str]:
         """The last few exchanges (oldest first), dated, for picking a conversation back up."""

@@ -17,7 +17,8 @@ from jarvis_core.router import normalise
 log = logging.getLogger(__name__)
 
 CONFIDENCE_MIN = 0.7
-_CUES = re.compile(r"\b(?:my|i am|im|i like|i love|i hate|i prefer|i usually|i always|i never|i work|i live|call me|remember)\b", re.I)
+_CUES = re.compile(r"\b(?:my|i am|i['’]?m|i['’]ve|i have|i moved|i started|i joined|i study|i like|i love|i hate|i prefer|i usually|i always|i never|i work|i live|call me|remember)\b", re.I)
+_FORGET = re.compile(r"(?<!don't )(?<!don’t )(?<!not )\bforget\b", re.I)
 _PERSON = re.compile(
     r"^(?:that )?my (?P<alias>[a-z][a-z ]{1,28}?)(?:['’]s name)? (?:is|are|called|named) (?P<name>[A-Za-z][A-Za-z.'\- ]{1,40})$", re.I)
 _RELATIONS = frozenset(
@@ -27,7 +28,7 @@ _RELATIONS = frozenset(
 
 EXTRACT_SYSTEM = (
     "Extract durable facts about the USER from their message: preferences, people in their life, habits, "
-    "places, commitments. Ignore questions, commands, small talk and anything temporary. "
+    "places, commitments. Name a person as \"The user's sister is Meera\", with anything else about them as a separate item. Ignore questions, commands, small talk and anything temporary. "
     'Reply with only a JSON list of {"kind": "fact|preference|person|loop", "text": "<third person, <=20 words>", '
     '"confidence": 0-1}. Reply [] if nothing is worth remembering.'
 )
@@ -95,7 +96,7 @@ class Extractor:
                 [{"role": "system", "content": EXTRACT_SYSTEM}, {"role": "user", "content": user_text[:600]}],
                 role="fast", temperature=0.0, max_tokens=250)
         except Exception:
-            log.debug("memory extraction skipped", exc_info=True)
+            log.warning("could not check what you said for things to remember", exc_info=True)
             return
         for d in _parse_list(raw)[:3]:
             try:
@@ -137,6 +138,8 @@ class EpisodeRecorder:
         user, said = redact(user_text).strip(), redact(reply).strip()
         if not self.enabled or len(user.split()) < 3 or not said:
             return
+        if _FORGET.search(user):
+            return  # "Forgotten: your locker code is ..." must not itself be remembered
         now = self._clock()
         when = datetime.fromtimestamp(now).strftime("%a %d %b, %H:%M")
         text = f"[{when}] You said: {user[:160]} | I replied: {said[:200]}"

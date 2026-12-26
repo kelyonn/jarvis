@@ -205,6 +205,7 @@ class MultiGmail:
         self.disabled_reason = ""
         self._down_until: dict[str, float] = {}  # account -> monotonic time before which it is not asked again
         self._fails: dict[str, int] = {}
+        self._why: dict[str, str] = {}
 
     def check(self) -> tuple[bool, str]:
         results = {k: c.check() for k, c in self.clients.items()}
@@ -213,6 +214,14 @@ class MultiGmail:
             return True, ""
         self.disabled_reason = "; ".join(f"{k}: {why}" for k, (_, why) in results.items())
         return False, self.disabled_reason
+
+    @property
+    def problem(self) -> str:
+        """Why some (or all) accounts could not be read last time, so "no new mail" is never said about mail nobody looked at."""
+        if not self._why:
+            return ""
+        reasons = "; ".join(dict.fromkeys(self._why.values()))
+        return reasons if len(self._why) == len(self.clients) else f"{', '.join(self._why)}: {reasons}"
 
     def available(self) -> bool:
         return self.check()[0]
@@ -238,11 +247,13 @@ class MultiGmail:
                 items = self._tag(label, await getattr(c, call)(*args, **kw))
                 self._fails.pop(label, None)
                 self._down_until.pop(label, None)
+                self._why.pop(label, None)
                 return items
             except Exception as e:  # noqa: BLE001 - one account being down must not hide the others
                 n = self._fails[label] = self._fails.get(label, 0) + 1
                 wait = min(BACKOFF_START_S * 2 ** (n - 1), BACKOFF_MAX_S)
                 self._down_until[label] = time.monotonic() + wait
+                self._why[label] = str(e) or e.__class__.__name__
                 if n == 1:  # say it once, with what to do; the retries are quiet
                     log.warning("gmail account %s failed: %s (next try in %d min; if sign-in expired, run `jarvisd google`)",
                                 label, e, wait // 60)

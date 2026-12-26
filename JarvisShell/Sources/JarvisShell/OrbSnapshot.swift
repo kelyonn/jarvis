@@ -179,6 +179,7 @@ enum OrbSelfTest {
         check("orb is kept on screen by default", OrbPanel().pinned)
         defaults.set(false, forKey: "orbPinnedV3")
         let p = OrbPanel()
+        check("the strip is marked hidden from screen capture", p.sharingType == .none)
         check("hidden at start", !p.wantsVisible)
         p.apply(state: "listening", caption: nil)
         check("shown while listening", p.wantsVisible && p.model.cardVisible)

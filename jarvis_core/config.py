@@ -121,7 +121,7 @@ class VoiceCfg(_Model):
     # is confident), Jarvis asks "did you say ...?" before acting. 0 turns this off.
     low_confidence_logprob: float = -1.25
     # "wespeaker" (default, a newer model) or "ge2e" (resemblyzer). A voiceprint belongs to one model, so if you enrolled
-    # with ge2e before, Jarvis keeps using ge2e until you run `jarvisd voice-id migrate` and enroll again. WeSpeaker scores
+    # with ge2e before, Jarvis keeps using ge2e until you say "learn my voice" again. WeSpeaker scores
     # lower, so it has its own thresholds below instead of the ones above.
     speaker_model: str = "wespeaker"
     wespeaker_threshold: float = 0.30

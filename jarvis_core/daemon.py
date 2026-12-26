@@ -116,6 +116,7 @@ class Daemon:
         self._last_heard, self._last_heard_at, self._same_count = "", 0.0, 0
         self._deaf_frames = 0
         self.verifier = None  # SpeakerVerifier once voice recognition is available
+        self.better_verifier: Callable[[], Any] | None = None  # builds the newer model's verifier; used by "learn my voice"
         self._outbox: list[dict] = []  # things Jarvis has promised to tell you (timers, reminders) and has not said yet
         self._outbox_task: asyncio.Task | None = None
         self._outbox_poll_s = 1.0
@@ -419,8 +420,7 @@ class Daemon:
             loop = asyncio.get_running_loop()
             t = await loop.run_in_executor(self._stt_pool, self.stt.transcribe, clip, 16000)
             text = (t.text or "").strip()
-            if text:
-                log.info("phrase check: %r", text[:80])
+            # What was overheard is never logged: until the name is said, it is other people's conversation.
             if self.sm.state != State.IDLE:
                 return
             if is_hey_siri(text):
@@ -675,10 +675,11 @@ class Daemon:
             self._muted = False
             await self.frontend.set_mic_enabled(True)
             self._sync_capture()
-        if st not in (State.IDLE, State.FOLLOW_UP):  # typing over a reply or an alert stops it, like speaking over it
+        busy = st not in (State.IDLE, State.FOLLOW_UP)
+        if busy:  # typing over a reply or an alert stops it, like speaking over it
             await self._cancel_turn()
-            if st in (State.SPEAKING, State.ANNOUNCING):
-                self._note_interruption()
+        self._turn_task = asyncio.current_task()  # so the next message, a wake word or "stop" can cancel this one
+        if busy:
             await self.frontend.stop_audio()
         st = self.sm.state
         if st == State.ANNOUNCING:
@@ -1268,6 +1269,9 @@ class Daemon:
         self.sm.go(State.THINKING)
         await self.frontend.caption(text, True)
         reply = ""
+        history = getattr(self.assistant, "history", None)
+        before = history.messages()[-1:] if history is not None else []
+        said_from = len(self.speaker.spoken_text)
         t_turn = self._clock()
         heard_at, self._t_speech_end = self._t_speech_end, None
 
@@ -1289,10 +1293,17 @@ class Daemon:
         except LLMUnavailable as e:
             log.warning("LLM unavailable: %s", e)
             reply = await self.speaker.speak("I'm having trouble reaching my servers, sir.")
+        except asyncio.CancelledError:  # you cut it off: keep what was said, so neither the chat nor memory loses the turn
+            spoken = " ".join(t for t in self.speaker.spoken_text[said_from:] if t)
+            asking = getattr(getattr(self.assistant, "agent", None), "pending", None) is not None
+            if history is not None and not asking:  # cut off while asking "shall I?": your yes or no still has to find the question
+                history.close_interrupted(spoken, text, before[0] if before else None)
+            self._flag_interrupted()
+            self._turn_done(text, f"{spoken} [interrupted]" if spoken else "")
+            raise
         self.last_reply_text = reply
         self.metrics.record("turn_ms", (self._clock() - t_turn) * 1000)
-        for h in self.hooks.on_turn_done:
-            await self._safe(h, text, reply)
+        self._turn_done(text, self.speaker.last_text or reply)
         outcome = getattr(self.assistant, "last_turn", None)
         if outcome and getattr(outcome, "mute", False):
             self._go_to_sleep()
@@ -1305,6 +1316,11 @@ class Daemon:
             self._followup_until = self._clock() + window
             self.sm.go(State.FOLLOW_UP)
             await self._begin_listening("followup", followup=True, no_speech_timeout_s=window)
+
+    def _turn_done(self, text: str, reply: str) -> None:
+        """Memory and logs, in the background: learning a fact asks the model, and you should not wait for that to be heard."""
+        for h in self.hooks.on_turn_done:
+            self._spawn(self._safe(h, text, reply))
 
     _WAITING_FOR_YOU = (
         "tell me when", "let me know", "once you", "when you're ready", "when you are ready", "go ahead", "your turn",
@@ -1441,12 +1457,8 @@ class Daemon:
         self._last_heard, self._last_heard_at = heard, now
         return self._same_count >= 3  # the same words three times running is a loop, not a person
 
-    def _note_interruption(self) -> None:
-        """Whatever Jarvis was saying is over: store only the spoken part and tell the next turn to move on."""
-        history = getattr(self.assistant, "history", None)
-        if history is not None and hasattr(history, "close_interrupted"):
-            spoken = self.speaker.spoken_text[-1] if self.speaker.spoken_text else ""
-            history.close_interrupted(spoken)
+    def _flag_interrupted(self) -> None:
+        """Whatever Jarvis was saying is over: tell the next turn to move on."""
         agent = getattr(self.assistant, "agent", None)
         if agent is not None:
             agent.interrupted = True
@@ -1481,14 +1493,12 @@ class Daemon:
             return
         log.info("interrupted by wake word")
         await self._cancel_turn()
-        self._note_interruption()
         await self.frontend.stop_audio()
         await self._begin_listening("wake", preroll_ms=2200)
 
     async def _barge_in(self) -> None:
         log.info("barge-in")
         await self._cancel_turn()
-        self._note_interruption()
         await self.frontend.stop_audio()
         await self._begin_listening("barge", preroll_ms=600)
 
@@ -1507,8 +1517,6 @@ class Daemon:
                 await self._begin_listening("hotkey")
             elif st in (State.SPEAKING, State.THINKING, State.CONFIRMING, State.ANNOUNCING):
                 await self._cancel_turn()
-                if st in (State.SPEAKING, State.ANNOUNCING):
-                    self._note_interruption()
                 await self.frontend.stop_audio()
                 await self._begin_listening("hotkey")
         elif action == "up":
@@ -1534,8 +1542,6 @@ class Daemon:
                     await self._end_utterance()
 
     async def cancel_everything(self) -> None:
-        if self.sm.state in (State.SPEAKING, State.ANNOUNCING, State.THINKING):
-            self._note_interruption()  # the cut-off reply is stored as only what was spoken, so the next turn moves on
         await self._cancel_turn()
         await self.frontend.stop_audio()
         self._endpointer = None
@@ -1649,6 +1655,7 @@ class Daemon:
                 return await self.speaker.speak(text)
             return await self.speaker.speak_stream(text)
 
+        said_from = len(self.speaker.spoken_text)
         self._announce_task = asyncio.create_task(_say(), name="announcement")
         try:
             spoken = await self._announce_task
@@ -1656,6 +1663,10 @@ class Daemon:
             me = asyncio.current_task()
             if me is not None and getattr(me, "cancelling", lambda: 0)():
                 raise  # the caller itself is being cancelled
+            heard = " ".join(t for t in self.speaker.spoken_text[said_from:] if t)
+            if remember and heard and hasattr(self.assistant, "history"):
+                self.assistant.history.add({"role": "assistant", "content": f"{heard} [interrupted]"})
+            self._flag_interrupted()
             return True  # you stopped it: it is over and must not be queued or said again
         except Exception:
             log.exception("announcement failed")

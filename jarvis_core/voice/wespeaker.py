@@ -35,6 +35,13 @@ def voiceprint_file() -> Path:
     return paths.home() / "voiceprint_wespeaker.npy"
 
 
+def use_thresholds(v) -> None:
+    """Switch the voice settings to this model's scale (its scores sit lower than GE2E's)."""
+    v.speaker_threshold, v.speaker_wake_threshold = v.wespeaker_threshold, v.wespeaker_wake_threshold
+    v.speaker_barge_threshold, v.speaker_grace_threshold = v.wespeaker_barge_threshold, v.wespeaker_grace_threshold
+    v.speaker_adapt_min = min(v.speaker_adapt_min, 0.45)
+
+
 @lru_cache(maxsize=1)
 def _mel_bank() -> np.ndarray:
     """80 triangular mel filters over 256 FFT bins (20 Hz to 8 kHz), as Kaldi builds them."""

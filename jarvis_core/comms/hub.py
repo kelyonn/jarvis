@@ -81,7 +81,8 @@ class CommsHub:
                 out[name] = (False, self.missing.get(name, "not configured"))
                 continue
             ok, reason = reader.check()
-            out[name] = (ok and name not in self._errors, reason or self._errors.get(name, ""))
+            why = reason or self._errors.get(name, "") or getattr(reader, "problem", "")
+            out[name] = (ok and not why, why)
         return out
 
     def enabled_sources(self) -> list[str]:
@@ -181,7 +182,7 @@ class CommsHub:
             if ch.app == "whatsapp" and "whatsapp" in self.readers:
                 msgs = await asyncio.to_thread(self.readers["whatsapp"].thread, ch.ident, limit)
                 return [ThreadMsg(m.from_me, m.text, m.when) for m in msgs]
-            if ch.app == "imessage" and "imessage" in self.readers:
+            if ch.app == "imessage" and "imessage" in self.readers and not ch.is_group:  # by handle: a group has none, only its sender
                 msgs = await asyncio.to_thread(self.readers["imessage"].thread, ch.ident, limit)
                 return [ThreadMsg(m.from_me, m.text, m.when) for m in msgs]
             if ch.app == "gmail" and "gmail" in self.readers and ch.thread_id:
@@ -195,7 +196,7 @@ class CommsHub:
         try:
             if ch.app == "whatsapp" and "whatsapp" in self.readers:
                 return await asyncio.to_thread(self.readers["whatsapp"].sent_samples, ch.ident, n)
-            if ch.app == "imessage" and "imessage" in self.readers:
+            if ch.app == "imessage" and "imessage" in self.readers and not ch.is_group:  # by handle: a group has none, only its sender
                 return await asyncio.to_thread(self.readers["imessage"].sent_samples, ch.ident, n)
         except Exception:
             log.debug("sent samples failed", exc_info=True)
@@ -278,7 +279,7 @@ class CommsHub:
             log.info("Apple Contacts unavailable: %r", e)
         wa = self.readers.get("whatsapp")
         if wa is not None and wa.available():
-            self.contacts.load_whatsapp(await asyncio.to_thread(wa.chats))
+            self.contacts.load_whatsapp(await asyncio.to_thread(wa.chats, 2000))
         im = self.readers.get("imessage")
         if im is not None and im.available():
             self.contacts.load_imessage_handles(await asyncio.to_thread(im.handles))

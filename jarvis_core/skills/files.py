@@ -267,14 +267,19 @@ async def _trash(ctx: ToolContext, a: dict[str, Any]) -> str:
         raise SkillError("That doesn't exist, sir.")
     if p == ctx.home_dir or p.parent == p:
         raise SkillError("I won't trash that, sir.")
+    inode, bin_ = p.lstat().st_ino, ctx.home_dir / ".Trash"
     # Finder's Trash keeps "Put Back" working; fall back to a manual move.
     try:
         await ctx.osa('on run argv\ntell application "Finder" to delete (POSIX file (item 1 of argv) as alias)\nend run', str(p))
     except SkillError:
-        trash = ctx.home_dir / ".Trash"
-        trash.mkdir(exist_ok=True)
-        shutil.move(str(p), str(trash / p.name))
-    _record(ctx, {"op": "trash", "src": str(p), "trash": str(ctx.home_dir / ".Trash" / p.name)})
+        bin_.mkdir(exist_ok=True)
+        shutil.move(str(p), str(_unique(bin_ / p.name)))
+    # A second "notes.txt" is renamed in the Trash, so find it by identity: by name, undo would bring back the older file.
+    try:
+        there = next((q for q in bin_.iterdir() if q.lstat().st_ino == inode), bin_ / p.name)
+    except OSError:
+        there = bin_ / p.name
+    _record(ctx, {"op": "trash", "src": str(p), "trash": str(there)})
     return f"Moved {p.name} to the Trash."
 
 

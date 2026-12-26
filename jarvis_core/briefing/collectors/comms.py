@@ -20,6 +20,8 @@ async def collect(env: Env, kind: str, since: datetime | None = None) -> list[Ma
         sources.append("linkedin")
     since = since or (env.now() - timedelta(hours=18))
     items = await hub.unread(since=since, sources=sources)
+    if not items and (why := [w for s, (ok, w) in hub.status().items() if s in sources and not ok and w and s in hub.enabled_sources()]):
+        raise RuntimeError("; ".join(why))  # "no new emails" must not be said about an inbox nobody could read
     out: list[MailItem] = []
     for it in items:
         score, vip = hub.importance(it)

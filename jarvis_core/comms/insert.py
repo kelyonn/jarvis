@@ -172,6 +172,8 @@ class Inserter:
 
     async def _imessage(self, d: Draft) -> InsertResult:
         ch = d.channel
+        if ch.is_group:  # sms: only reaches one person, so this would land in the sender's private chat
+            raise SkillError("I can't open a group chat in Messages, sir. The draft is on screen for you to copy.")
         handle = ch.phone or ch.email or ch.ident
         await self._open(f"sms:{handle}&body={quote(d.body, safe='')}")
         await asyncio.sleep(self.settle + 0.4)

@@ -18,7 +18,12 @@ def _svc(ctx: ToolContext):
 
 async def _brief_me(ctx: ToolContext, a: dict[str, Any]) -> str:
     mode = a.get("mode") or "auto"
-    return await _svc(ctx).text(mode)
+    text = await _svc(ctx).text(mode)
+    alerts = ctx.services.get("alerts")
+    if mode == "delta" and alerts is not None and len(alerts.queue):  # "what did I miss" is also the alerts held back meanwhile
+        text = f"{alerts.summary()} {text}"
+        alerts.queue.clear()
+    return text
 
 
 async def _with_card(ctx: ToolContext, text: str) -> str:
