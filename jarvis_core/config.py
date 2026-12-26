@@ -288,6 +288,7 @@ class MemoryCfg(_Model):
     persist_conversation: bool = True  # an ongoing conversation survives a restart
     conversation_turns: int = 16  # how many of your turns the model sees verbatim
     conversation_minutes: float = 60.0  # silence this long ends the conversation
+    since_url: str = ""  # the Since memory service on this Mac, e.g. "http://127.0.0.1:8788"; empty = local memory only
 
 
 class DevicesCfg(_Model):

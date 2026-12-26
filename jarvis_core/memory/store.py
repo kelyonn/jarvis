@@ -88,6 +88,26 @@ CORE_RE = re.compile(r"\b(?:my name is|i go by|i live in|i'm an? [\w ]*student|i
 FACT_KINDS = ("fact", "person", "preference", "loop")  # things about the user, as opposed to episodes (chat summaries) and style cards
 
 
+# How an exchange is written down (see EpisodeRecorder).
+EPISODE_RE = re.compile(r"^\[[^\]]*\] You said: (?P<user>.*?) \| I replied: (?P<said>.*)$", re.S)
+
+
+def _forget_items(facts: list[Fact], about: str) -> list[dict]:
+    """What Since must look for to forget these too: the exchange itself, or any exchange that restates the fact."""
+    items: list[dict] = []
+    for f in facts:
+        if f.kind == "episode":
+            if m := EPISODE_RE.match(f.text):
+                items.append({"question": m["user"][:500], "at": int(f.created_at * 1000)})
+        elif f.kind != "style":
+            words = {_ALIASES.get(w, w) for w in _WORD.findall(f.text.lower()) if w not in _STOP and len(w) > 1 and w != "user"}
+            if len(words) >= 2:
+                items.append({"words": [[w[:100], *(k for k, v in _ALIASES.items() if v == w)] for w in sorted(words)[:100]]})
+    if tokens(about):
+        items.append({"phrase": about.strip()[:300]})
+    return items
+
+
 def tokens(text: str) -> set[str]:
     out = set()
     text = text.lower()
@@ -283,8 +303,34 @@ class SQLiteMemory:
             return [self._row(r) for r in rows.fetchall()]
 
     def delete(self, fact_id: str) -> None:
+        if (f := self.get(fact_id)) is not None:
+            self.delete_many([f])
+
+    # ------------------------------------------------------------------ outbox for Since (see memory/since.py)
+
+    def enable_since(self) -> None:
         with self._lock:
-            self._db.execute("DELETE FROM facts WHERE id=?", (fact_id,))
+            self._db.execute("CREATE TABLE IF NOT EXISTS since_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL, body TEXT NOT NULL)")
+            self._db.commit()
+
+    def since_enabled(self) -> bool:
+        with self._lock:
+            return self._db.execute("SELECT 1 FROM sqlite_master WHERE name='since_outbox'").fetchone() is not None
+
+    def queue_since(self, op: str, body: dict, *, commit: bool = True) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO since_outbox (op, body) VALUES (?, ?)", (op, json.dumps(body)))
+            if commit:
+                self._db.commit()
+
+    def next_for_since(self) -> tuple[int, str, dict] | None:
+        with self._lock:
+            r = self._db.execute("SELECT seq, op, body FROM since_outbox ORDER BY seq LIMIT 1").fetchone()
+        return (r[0], r[1], json.loads(r[2])) if r else None
+
+    def done_for_since(self, seq: int) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM since_outbox WHERE seq=?", (seq,))
             self._db.commit()
 
     # ------------------------------------------------------------------ extras
@@ -313,10 +359,13 @@ class SQLiteMemory:
                 out.append(f)
         return out
 
-    def delete_many(self, facts: list[Fact]) -> int:
+    def delete_many(self, facts: list[Fact], about: str = "") -> int:
+        """Forget these facts, here and in Since. ``about`` also takes every past conversation there that mentions it."""
         with self._lock:
             for f in facts:
                 self._db.execute("DELETE FROM facts WHERE id=?", (f.id,))
+            if self.since_enabled() and (items := _forget_items(facts, about)):
+                self.queue_since("forget", {"items": items}, commit=False)
             self._db.commit()
         return len(facts)
 
@@ -324,6 +373,9 @@ class SQLiteMemory:
         with self._lock:
             n = self._db.execute("SELECT COUNT(*) FROM facts").fetchone()[0]
             self._db.execute("DELETE FROM facts")
+            if self.since_enabled():
+                self._db.execute("DELETE FROM since_outbox")
+                self.queue_since("forget", {"all": True}, commit=False)
             self._db.commit()
             self._db.execute("VACUUM")
         return n

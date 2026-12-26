@@ -119,6 +119,9 @@ class Assistant:
                 if recent is not None and len(said) <= 1:
                     # A fresh conversation: remind the model what you last talked about, so you can pick it up.
                     talk += [t for t in recent(3) if t not in talk]
+                since = ctx.services.get("since")
+                if since is not None and (found := since.recalled(user_text)):
+                    talk = [found]  # they are referring to an earlier conversation, and this is the full record of it
                 out["recent_talk"] = talk
             except Exception:
                 log.warning("could not read memory for this turn", exc_info=True)
@@ -160,6 +163,9 @@ class Assistant:
                         self.last_turn.follow_up = routed.follow_up
                         yield reply
                         return
+        since = self.ctx.services.get("since") if self.ctx else None
+        if since is not None:
+            await since.prefetch(text)
         async for chunk in agent.respond(text):
             yield chunk
         if agent.awaiting_confirmation:

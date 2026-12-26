@@ -21,7 +21,7 @@ def forget_cli(all_: bool = False, person: str | None = None) -> int:
         print(f"forgot {mem.clear()} memories")
         return 0
     if person:
-        print(f"forgot {mem.delete_many(mem.about(person))} memories about {person}")
+        print(f"forgot {mem.delete_many(mem.about(person), about=person)} memories about {person}")
         return 0
     print("use --all or --person NAME", file=sys.stderr)
     return 2

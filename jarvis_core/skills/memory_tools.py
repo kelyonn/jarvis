@@ -115,17 +115,19 @@ async def _search_conversations(ctx: ToolContext, a: dict[str, Any]) -> str:
     midnight = ctx.clock().replace(hour=0, minute=0, second=0, microsecond=0)
     since = midnight.timestamp() - days * 86400  # whole days: "yesterday" includes yesterday morning
     q = (a.get("query") or "").strip()
+    long_term = ctx.services.get("since")
+    past = await long_term.episodes(q, since) if long_term is not None else []  # the full record; the notes here are the fallback
     if q:
-        found = mem.search(q, k=5, kinds=("episode",), since=since)
+        found = past or mem.search(q, k=5, kinds=("episode",), since=since)
         return "\n".join(f.text for f in found) or "I don't have a record of that, sir."
     by_day: dict[date, list[str]] = {}
-    for f in mem.list("episode"):
+    for f in past or mem.list("episode"):
         if f.created_at >= since:
             by_day.setdefault(datetime.fromtimestamp(f.created_at, midnight.tzinfo).date(), []).append(f.text)
     if not by_day:
         return "We haven't spoken in that time, sir."
     names = {midnight.date(): "TODAY", midnight.date() - timedelta(days=1): "YESTERDAY"}
-    per_day = max(3, 24 // (days + 1))  # a busy today must not crowd out the day being asked about
+    per_day = max(3, (80 if past else 24) // (days + 1))  # a busy today must not crowd out the day being asked about
     return "\n\n".join(f"{names.get(d) or d.strftime('%A %d %B').upper()}:\n" + "\n".join(texts[:per_day])
                        for d, texts in list(by_day.items())[:8])
 
@@ -158,15 +160,20 @@ def _classify_forget(ctx: ToolContext, a: dict[str, Any]) -> Decision:
 async def _forget(ctx: ToolContext, a: dict[str, Any]) -> str:
     mem = _mem(ctx)
     targets = _forget_target(ctx, a)
-    if not targets:
+    since = ctx.services.get("since")
+    q = (a.get("query") or "").strip()
+    if not targets and not (since and q):
         return "There's nothing to forget, sir."
-    n = mem.delete_many(targets)
+    n = mem.delete_many(targets, about=q)
+    later = "" if since is None or await since.sync() else " My older conversations are offline, so I'll clear it from those once they're back."
     ctx.state.pop(LAST_KEY, None)
     ctx.audit.write("memory_forget", count=n)
+    if not targets:
+        return later.strip() or "I had no fact about that, sir, and I've cleared any conversation that mentioned it."
     facts = [f for f in targets if f.kind != "episode"]
     if n == 1 or len(facts) == 1:
-        return f"Forgotten, sir: {_plain((facts or targets)[0])}."
-    return f"Forgotten, sir. That was {n} items."
+        return f"Forgotten, sir: {_plain((facts or targets)[0])}." + later
+    return f"Forgotten, sir. That was {n} items." + later
 
 
 def register(reg: ToolRegistry) -> None:

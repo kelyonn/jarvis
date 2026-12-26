@@ -223,7 +223,26 @@ def _attach_memory(rt: Runtime, llm) -> None:
 
     rt.daemon.hooks.on_turn_done.append(EpisodeRecorder(mem, enabled=rt.cfg.memory.episodes).on_turn_done)
     rt.extras.update(memory=mem, extractor=extractor)
-    rt.closers.append(mem.close)
+    rt.closers.append(mem.close)  # closers run last to first, so Since stops using the database before it closes
+    if rt.cfg.memory.since_url:
+        _attach_since(rt, mem)
+
+
+def _attach_since(rt: Runtime, mem) -> None:
+    from jarvis_core.memory import since as s
+
+    try:
+        token = s.token_file().read_text(encoding="utf-8").strip()
+        since = s.Since(mem, rt.cfg.memory.since_url, token, history=rt.assistant.history, session_gap_s=rt.cfg.memory.conversation_minutes * 60)
+    except (OSError, ValueError) as e:
+        log.warning("long-term conversation memory is off: %s", e)
+        return
+    mem.enable_since()
+    rt.assistant.ctx.services["since"] = since
+    rt.daemon.hooks.on_ready.append(since.on_ready)
+    rt.daemon.hooks.on_turn_done.append(since.on_turn_done)
+    rt.extras["since"] = since
+    rt.closers.append(since.close)
 
 
 def _attach_access_report(rt: Runtime) -> None:
