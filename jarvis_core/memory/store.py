@@ -92,7 +92,7 @@ FACT_KINDS = ("fact", "person", "preference", "loop")  # things about the user, 
 EPISODE_RE = re.compile(r"^\[[^\]]*\] You said: (?P<user>.*?) \| I replied: (?P<said>.*)$", re.S)
 
 
-def _forget_items(facts: list[Fact], about: str) -> list[dict]:
+def forget_items(facts: list[Fact], about: str) -> list[dict]:
     """What Since must look for to forget these too: the exchange itself, or any exchange that restates the fact."""
     items: list[dict] = []
     for f in facts:
@@ -364,7 +364,7 @@ class SQLiteMemory:
         with self._lock:
             for f in facts:
                 self._db.execute("DELETE FROM facts WHERE id=?", (f.id,))
-            if self.since_enabled() and (items := _forget_items(facts, about)):
+            if self.since_enabled() and (items := forget_items(facts, about)):
                 self.queue_since("forget", {"items": items}, commit=False)
             self._db.commit()
         return len(facts)

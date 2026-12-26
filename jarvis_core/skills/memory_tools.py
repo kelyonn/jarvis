@@ -149,9 +149,17 @@ def _classify_forget(ctx: ToolContext, a: dict[str, Any]) -> Decision:
     if not (a.get("query") or "").strip():
         return Decision.allow()  # "forget that": a single, just-stated item
     try:
-        n = len(_forget_target(ctx, a))
+        targets = _forget_target(ctx, a)
     except SkillError:
         return Decision.allow()
+    n, q = len(targets), a["query"].strip()
+    if (since := ctx.services.get("since")) is not None:  # whole conversations go too, for good: say how many
+        facts, talks = sum(f.kind != "episode" for f in targets), since.would_forget(targets, q)
+        if talks is None:
+            return Decision.confirm(f"That will remove {n} thing{'s' * (n != 1)} about {q}, and every older conversation that mentions it, sir. Shall I?")
+        if facts + talks <= 1:
+            return Decision.allow()
+        return Decision.confirm(f"That will remove {facts} fact{'s' * (facts != 1)} and {talks} conversation{'s' * (talks != 1)} about {q} for good, sir. Shall I?")
     if n <= 1:
         return Decision.allow()
     return Decision.confirm(f"That will remove {n} things about {a['query'].strip()}, sir. Shall I?")
@@ -165,6 +173,8 @@ async def _forget(ctx: ToolContext, a: dict[str, Any]) -> str:
     if not targets and not (since and q):
         return "There's nothing to forget, sir."
     n = mem.delete_many(targets, about=q)
+    if since is not None:
+        since.skip_turn = True
     later = "" if since is None or await since.sync() else " My older conversations are offline, so I'll clear it from those once they're back."
     ctx.state.pop(LAST_KEY, None)
     ctx.audit.write("memory_forget", count=n)

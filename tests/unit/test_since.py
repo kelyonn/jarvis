@@ -192,3 +192,59 @@ async def test_startup_wiring(url, token, on, monkeypatch):
     assert len(rt.daemon.hooks.on_turn_done) == (3 if on else 2)
     for close in reversed(rt.closers):
         close()
+
+
+def assistant_with(since, mem, replies):
+    from jarvis_core.assistant import Assistant
+    from jarvis_core.brain.llm import ScriptedLLM
+    from jarvis_core.config import Config
+
+    llm = ScriptedLLM(replies)
+    a = Assistant.create(Config(), llm=llm, text_only=True)
+    a.ctx.services.update(memory=mem, since=since)
+    since.history = a.history
+
+    async def turn(text):
+        reply = "".join([c async for c in a.respond_stream(text)])
+        await since.on_turn_done(text, reply)
+        return reply
+    return turn, llm
+
+
+def call(name, **args):
+    from jarvis_core.interfaces import ToolCallEvent
+
+    return [ToolCallEvent(id="c1", name=name, arguments=args)]
+
+
+async def test_a_whole_turn_sees_the_recall_and_records_its_sources(world, monkeypatch):
+    from jarvis_core.adapters import services
+
+    server, mem, since = world
+    monkeypatch.setattr(services, "web_search", lambda q, n=5: "Notion pricing: 10 dollars a seat (https://notion.example/pricing)")
+    server.answers["recall"] = {"memory": "MONDAY CRM CHAT", "recalled": [{}], "needsVerification": False}
+    turn, llm = assistant_with(since, mem, [call("web_search", query="notion price"), "Ten dollars, sir."])
+    await turn("look up whether the Notion price we discussed on Monday has changed")
+    assert "MONDAY CRM CHAT" in str(llm.calls)
+    assert server.ops("turns")[-1]["sources"] == [{"url": "https://notion.example/pricing", "title": "Notion pricing", "snippet": "10 dollars a seat"}]
+
+
+async def test_a_confirmed_forget_is_counted_first_and_never_written_back(world):
+    server, mem, since = world
+    server.answers["forget"] = {"wouldForget": 12}
+    mem.add(Fact(kind="fact", text="My locker code is zebra4471"))
+    turn, _ = assistant_with(since, mem, [call("forget", query="locker"), "Forgotten, sir: your locker code is zebra4471.", "Sunny."])
+    asked = await turn("wipe what you know about my locker")
+    assert "1 fact and 12 conversations" in asked and mem.list("fact")
+    await turn("yes")
+    assert mem.list("fact") == [] and "zebra4471" not in json.dumps(server.ops("turns"))
+    recorded = len(server.ops("turns"))
+    await turn("how is the weather looking")
+    assert len(server.ops("turns")) == recorded + 1  # only the forgetting turn is left out
+
+
+async def test_forget_always_asks_when_since_cannot_say_how_much_would_go(world, tmp_path):
+    server, mem, since = world
+    server.up = False
+    d = MT._classify_forget(ctx_for(mem, since, tmp_path), {"query": "tea"})
+    assert d.action == "confirm" and "every older conversation" in d.prompt

@@ -25,7 +25,7 @@ from jarvis_core import paths
 from jarvis_core.interfaces import Fact
 from jarvis_core.logging_setup import redact
 from jarvis_core.memory.extractor import _FORGET
-from jarvis_core.memory.store import EPISODE_RE, SQLiteMemory
+from jarvis_core.memory.store import EPISODE_RE, SQLiteMemory, forget_items
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +70,7 @@ class Since:
         self._tz = local_tz()
         self._recalled: tuple[str, str] = ("", "")
         self._task: asyncio.Task | None = None
+        self.skip_turn = False  # set by the forget tool: this turn names what was just forgotten, even if you only said "yes"
 
     def _post(self, path: str, body: dict[str, Any], **kw) -> dict[str, Any]:
         r = self._http.post(f"/api/{path}", json=body, **kw)
@@ -81,7 +82,8 @@ class Since:
     async def on_turn_done(self, user_text: str, reply: str) -> None:
         sources = web_sources(self.history.messages()) if self.history is not None else []
         user, said = redact(user_text).strip(), redact(reply).strip()
-        if not user or not said or _FORGET.search(user):
+        skip, self.skip_turn = self.skip_turn, False
+        if skip or not user or not said or _FORGET.search(user):
             return  # "Forgotten: your locker code is ..." must not itself be remembered
         now = self._clock()
         if not self._session or now - self._last_turn > self.session_gap_s:
@@ -151,6 +153,13 @@ class Since:
         found = [Fact(kind="episode", created_at=t["at"] / 1000, text=episode_text(t["at"] / 1000, t["user"][:cut[0]], t["assistant"][:cut[1]])) for t in r["turns"]]
         return found if query else found[::-1]
 
+    def would_forget(self, facts: list[Fact], about: str) -> int | None:
+        """How many past exchanges forgetting these would take. None when Since can't say."""
+        try:
+            return self._post("forget", {"dryRun": True, "items": forget_items(facts, about)}, timeout=RECALL_TIMEOUT_S)["wouldForget"]
+        except (httpx.HTTPError, ValueError, KeyError):
+            return None
+
     def close(self) -> None:
         if self._task is not None:
             self._task.cancel()
@@ -177,7 +186,7 @@ def past_turns(memory: SQLiteMemory, transcripts: Path) -> tuple[list[dict[str, 
                 at, user, said = float(rec["ts"]), str(rec["user"]).strip(), str(rec["jarvis"]).strip()
             except (ValueError, KeyError, TypeError):
                 continue
-            if not user or not said or _FORGET.search(user):
+            if not user or not said or _FORGET.search(user) or said.startswith("Forgotten"):
                 continue
             mine = {i for i, n in enumerate(notes) if abs(n[0] - at) < 120 and user.startswith(n[1])}
             used |= mine

@@ -138,7 +138,7 @@ class EpisodeRecorder:
         user, said = redact(user_text).strip(), redact(reply).strip()
         if not self.enabled or len(user.split()) < 3 or not said:
             return
-        if _FORGET.search(user):
+        if _FORGET.search(user) or said.startswith("Forgotten"):  # the second is the reply to your "yes, go ahead"
             return  # "Forgotten: your locker code is ..." must not itself be remembered
         now = self._clock()
         when = datetime.fromtimestamp(now).strftime("%a %d %b, %H:%M")
